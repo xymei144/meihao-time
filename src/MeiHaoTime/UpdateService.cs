@@ -11,6 +11,8 @@ namespace MeiHaoTime;
 
 public static class UpdateService
 {
+    public const string DefaultUpdateSource = "xymei144/meihao-time";
+
     private static readonly string[] GitHubMirrors =
     {
         "",
@@ -27,22 +29,12 @@ public static class UpdateService
 
     public static async Task<object> CheckUpdateAsync(HttpClient http, string? manifestOrRepo, CancellationToken ct)
     {
-        var input = (manifestOrRepo ?? string.Empty).Trim();
+        var input = string.IsNullOrWhiteSpace(manifestOrRepo)
+            ? DefaultUpdateSource
+            : manifestOrRepo.Trim();
         var current = GetCurrentVersion();
         var isPortable = StoragePaths.IsPortable;
         var modeLabel = isPortable ? "便携版" : "安装版";
-
-        if (string.IsNullOrWhiteSpace(input))
-        {
-            return new
-            {
-                ok = false,
-                currentVersion = current,
-                isPortable,
-                modeLabel,
-                error = "未配置更新源，请在下方填写 Git 仓库（如 用户名/仓库名）或 latest.json 地址"
-            };
-        }
 
         var (candidates, releasePageUrl) = BuildManifestCandidates(input);
         Exception? lastErr = null;

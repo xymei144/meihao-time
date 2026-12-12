@@ -1752,11 +1752,9 @@
     const aboutCard = $("#group-about .ios-card");
     if (!aboutCard || $("#appUpdateRow")) return;
 
-    const UPDATE_SOURCE_KEY = "meihao.updateSource";
     const AUTO_CHECK_UPDATE_KEY = "meihao.autoCheckUpdate";
-    const FEEDBACK_URL_KEY = "meihao.feedbackUrl";
-    const DEFAULT_UPDATE_SOURCE = "xymei144/meihao-time";
-    const DEFAULT_FEEDBACK_URL = "https://docs.qq.com/smartsheet/DZWNtbGVSdHFTaFRM";
+    const OFFICIAL_UPDATE_SOURCE = "xymei144/meihao-time";
+    const OFFICIAL_FEEDBACK_URL = "https://docs.qq.com/smartsheet/DZWNtbGVSdHFTaFRM";
 
     const info = (() => {
       try { return hostSync("app.buildInfo"); }
@@ -1771,9 +1769,7 @@
       badgeEl.classList.add(info?.isPortable ? "json" : "js");
     }
 
-    const savedRepo = (localStorage.getItem(UPDATE_SOURCE_KEY) || "").trim() || DEFAULT_UPDATE_SOURCE;
     const autoCheckOn = localStorage.getItem(AUTO_CHECK_UPDATE_KEY) !== "0";
-    const savedFeedbackUrl = (localStorage.getItem(FEEDBACK_URL_KEY) || "").trim() || DEFAULT_FEEDBACK_URL;
 
     const wrap = document.createElement("div");
     wrap.id = "aboutUpdateFeedbackWrap";
@@ -1781,7 +1777,7 @@
       <div class="setting-row" id="appUpdateRow">
         <div>
           <b>检查更新</b>
-          <span id="updateStatusText">当前版本 v${esc(info?.version || "0.4.0")}（${esc(info?.modeLabel || "便携版")}） · 更新源 ${esc(savedRepo)}</span>
+          <span id="updateStatusText">当前版本 v${esc(info?.version || "0.4.0")}（${esc(info?.modeLabel || "便携版")}）</span>
         </div>
         <div style="display:flex;gap:8px;flex:0 0 auto;flex-direction:row;align-items:center;">
           <button type="button" class="mini-button login-btn" id="checkUpdateBtn">检查更新</button>
@@ -1806,18 +1802,9 @@
         <div><b>启动时自动检查更新</b><span>开启后每次启动软件静默检测新版本</span></div>
         <input id="autoCheckUpdateToggle" type="checkbox" ${autoCheckOn ? "checked" : ""}>
       </div>
-      <div class="setting-row" id="updateRepoRow">
-        <div><b>更新源（Git 仓库或 latest.json）</b><span>填写 GitHub 用户名/仓库名 或 latest.json 直链</span></div>
-        <div style="display:flex;gap:8px;flex:0 0 auto;flex-direction:row;align-items:center;">
-          <input id="updateRepoInput" class="setting-inline-input" type="text" value="${esc(savedRepo)}" placeholder="xymei144/meihao-time">
-          <button type="button" class="mini-button" id="saveUpdateRepoBtn">保存</button>
-        </div>
-      </div>
       <div class="setting-row" id="appFeedbackRow">
-        <div><b>问题反馈 / 提交 Bug</b><span>已内置腾讯文档反馈跟踪表，也支持替换为其他表单或 GitHub Issues</span></div>
+        <div><b>问题反馈 / 提交 Bug</b><span>遇到异常可先复制脱敏诊断信息，再前往在线跟踪表填写反馈</span></div>
         <div style="display:flex;gap:8px;flex:0 0 auto;flex-direction:row;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
-          <input id="feedbackUrlInput" class="setting-inline-input" type="url" value="${esc(savedFeedbackUrl)}" placeholder="https://docs.qq.com/smartsheet/DZWNtbGVSdHFTaFRM">
-          <button type="button" class="mini-button" id="saveFeedbackUrlBtn">保存</button>
           <button type="button" class="mini-button" id="copyDiagReportBtn">复制诊断信息</button>
           <button type="button" class="mini-button login-btn" id="openFeedbackBtn">提交问题</button>
         </div>
@@ -1877,14 +1864,12 @@
     };
 
     const runCheckUpdate = async (silent = false) => {
-      const repoVal = ($("#updateRepoInput")?.value || localStorage.getItem(UPDATE_SOURCE_KEY) || DEFAULT_UPDATE_SOURCE).trim();
-      if (repoVal) localStorage.setItem(UPDATE_SOURCE_KEY, repoVal);
       const btn = $("#checkUpdateBtn");
       const statusEl = $("#updateStatusText");
       if (btn && !silent) { btn.disabled = true; btn.textContent = "检查中..."; }
       if (statusEl && !silent) statusEl.textContent = "正在连接更新源检查最新版本...";
       try {
-        const res = await hostAsync("app.checkUpdate", { source: repoVal });
+        const res = await hostAsync("app.checkUpdate", { source: OFFICIAL_UPDATE_SOURCE });
         renderUpdateResult(res, silent);
       } catch (err) {
         const msg = "检查更新失败：" + (err?.message || err);
@@ -1899,18 +1884,6 @@
 
     $("#autoCheckUpdateToggle")?.addEventListener("change", (e) => {
       localStorage.setItem(AUTO_CHECK_UPDATE_KEY, e.target.checked ? "1" : "0");
-    });
-
-    $("#saveUpdateRepoBtn")?.addEventListener("click", () => {
-      const val = ($("#updateRepoInput")?.value || "").trim();
-      if (!val) {
-        localStorage.removeItem(UPDATE_SOURCE_KEY);
-        if ($("#updateRepoInput")) $("#updateRepoInput").value = DEFAULT_UPDATE_SOURCE;
-        api()?.notice("已恢复默认更新源：" + DEFAULT_UPDATE_SOURCE, false, 2400);
-        return;
-      }
-      localStorage.setItem(UPDATE_SOURCE_KEY, val);
-      api()?.notice("更新源已保存，可点击「检查更新」测试连接", false, 2400);
     });
 
     $("#openReleasePageBtn")?.addEventListener("click", () => {
@@ -1974,18 +1947,6 @@
       } catch { return false; }
     };
 
-    $("#saveFeedbackUrlBtn")?.addEventListener("click", () => {
-      const val = ($("#feedbackUrlInput")?.value || "").trim();
-      if (!val) {
-        localStorage.removeItem(FEEDBACK_URL_KEY);
-        if ($("#feedbackUrlInput")) $("#feedbackUrlInput").value = DEFAULT_FEEDBACK_URL;
-        api()?.notice("已恢复默认腾讯文档反馈表", false, 2200);
-        return;
-      }
-      localStorage.setItem(FEEDBACK_URL_KEY, val);
-      api()?.notice("问题反馈地址已保存", false, 2200);
-    });
-
     $("#copyDiagReportBtn")?.addEventListener("click", async () => {
       try {
         const res = hostSync("app.diagnosticReport", { sourceCount: api()?.state?.sources?.length ?? -1 });
@@ -1997,35 +1958,14 @@
     });
 
     $("#openFeedbackBtn")?.addEventListener("click", () => {
-      const raw = ($("#feedbackUrlInput")?.value || localStorage.getItem(FEEDBACK_URL_KEY) || DEFAULT_FEEDBACK_URL).trim();
-      if (raw) {
-        localStorage.setItem(FEEDBACK_URL_KEY, raw);
-        try {
-          hostSync("shell.openExternal", { url: raw });
-        } catch (err) {
-          api()?.notice("无法打开链接：" + (err?.message || err), true, 3000);
-        }
-        return;
+      try {
+        hostSync("shell.openExternal", { url: OFFICIAL_FEEDBACK_URL });
+      } catch (err) {
+        api()?.notice("无法打开链接：" + (err?.message || err), true, 3000);
       }
-      const repoVal = ($("#updateRepoInput")?.value || localStorage.getItem(UPDATE_SOURCE_KEY) || "").trim();
-      const repoMatch = repoVal.match(/^(?:https?:\/\/github\.com\/)?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i);
-      if (repoMatch) {
-        hostSync("shell.openExternal", { url: `https://github.com/${repoMatch[1]}/issues/new` });
-        return;
-      }
-      createModal("配置问题反馈入口（无需 Git 账号）", `
-        <div class="notice-doc">
-          <p style="margin:0 0 10px;color:var(--text);">你尚未配置「问题反馈链接」。推荐直接使用免登录的在线收集表，用户点按钮就能提交 Bug：</p>
-          <ul>
-            <li><b>飞书多维表格 → 收集表单（最推荐）</b>：支持截图上传、设备系统/版本字段，自动汇总成看板表格。</li>
-            <li><b>腾讯文档 → 收集表 / 问卷</b>：微信即可管理，填写者无需 Git 账号。</li>
-            <li><b>腾讯云兔小巢 / 金数据</b>：带状态分类与用户回复通知。</li>
-          </ul>
-          <p style="margin:10px 0 0;color:var(--muted);">把表单链接粘贴到输入框保存后，「提交问题」即可一键打开；先点「复制诊断信息」还能自动带上系统环境与脱敏日志。</p>
-        </div>`, 520);
     });
 
-    if (autoCheckOn && savedRepo) {
+    if (autoCheckOn) {
       setTimeout(() => runCheckUpdate(true), 2500);
     }
   }
