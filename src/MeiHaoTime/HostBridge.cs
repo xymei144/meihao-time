@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -71,6 +72,7 @@ public sealed class HostBridge : IDisposable
     private readonly BrowserSessionManager _browserSessions;
     private readonly MpvPlayerHost? _mpv;
     private int _domBusy;
+    private readonly DynamicWindowsProxy _winProxy = new();
     private JsonObject _store = new();
 
     public HostBridge(CoreWebView2 core, string space = "primary", string? dataDir = null, MpvPlayerHost? mpv = null, string? downloadsDir = null)
@@ -83,10 +85,10 @@ public sealed class HostBridge : IDisposable
             : dataDir;
         Directory.CreateDirectory(_dataDir);
         _proxyConfigPath = Path.Combine(_dataDir, "proxy.json");
-        _systemHttp = CreateHttpClient(null, false);
+        _systemHttp = CreateHttpClient(_winProxy, false);
         _directHttp = CreateHttpClient(null, true);
         _proxyHttp = CreateHttpClient(null, true);
-        _noRedirectSystemHttp = CreateHttpClient(null, false, false);
+        _noRedirectSystemHttp = CreateHttpClient(_winProxy, false, false);
         _noRedirectDirectHttp = CreateHttpClient(null, true, false);
         _noRedirectProxyHttp = CreateHttpClient(null, true, false);
         _http = _systemHttp;
@@ -526,10 +528,28 @@ public sealed class HostBridge : IDisposable
         || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
         || uri.Host.Equals("::1", StringComparison.OrdinalIgnoreCase);
 
-    private HttpClient SelectHttp(Uri uri, JsonObject p)
+    private static bool IsProxyRefusedError(Exception ex)
+    {
+        for (Exception? cur = ex; cur != null; cur = cur.InnerException)
+        {
+            if (cur is SocketException se && se.SocketErrorCode == SocketError.ConnectionRefused)
+                return true;
+            if (cur is HttpRequestException hre && hre.HttpRequestError == HttpRequestError.ProxyTunnelError)
+                return true;
+            var msg = cur.Message;
+            if (!string.IsNullOrEmpty(msg) && (
+                msg.Contains("积极拒绝", StringComparison.Ordinal)
+                || msg.Contains("Connection refused", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("proxy", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
+
+    private HttpClient SelectHttp(Uri uri, JsonObject p, bool forceDirect = false)
     {
         var allowRedirects = GetBool(p, "allow_redirects", true);
-        if (IsLocalHost(uri)) return allowRedirects ? _directHttp : _noRedirectDirectHttp;
+        if (forceDirect || IsLocalHost(uri)) return allowRedirects ? _directHttp : _noRedirectDirectHttp;
         var mode = GetString(p, "proxy") ?? "global";
         if (mode == "direct") return allowRedirects ? _directHttp : _noRedirectDirectHttp;
         if (mode == "proxy")
@@ -610,8 +630,13 @@ public sealed class HostBridge : IDisposable
         if (double.IsNaN(timeoutSec) || timeoutSec <= 0) timeoutSec = 20d;
         var effectiveTimeout = Math.Clamp(timeoutSec, 5d, 120d);
         var idempotent = method == HttpMethod.Get || method == HttpMethod.Head;
+        var mode = GetString(p, "proxy") ?? "global";
+        var forceDirect = IsLocalHost(uri) || mode == "direct";
+        var allowProxyFallback = !forceDirect && mode != "proxy";
+        var retriedTransient = false;
+        var retriedDirect = false;
         HttpResponseMessage? response = null;
-        for (int attempt = 0; attempt < 2; attempt += 1)
+        while (true)
         {
             using var queueCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await _httpGate.WaitAsync(queueCts.Token);
@@ -619,10 +644,19 @@ public sealed class HostBridge : IDisposable
             try
             {
                 var attemptRequest = BuildRequestMessage(method, uri, p);
-                response = await SelectHttp(uri, p).SendAsync(attemptRequest, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
+                response = await SelectHttp(uri, p, forceDirect).SendAsync(attemptRequest, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
             }
-            catch (Exception ex) when (attempt == 0 && idempotent && (ex is HttpRequestException || ex is IOException))
+            catch (Exception ex) when (allowProxyFallback && !retriedDirect && IsProxyRefusedError(ex))
             {
+                retriedDirect = true;
+                forceDirect = true;
+                _winProxy.MarkProxyUnreachable(TimeSpan.FromSeconds(12));
+                Log("proxy refused, retrying direct: " + uri.Host);
+                continue;
+            }
+            catch (Exception ex) when (!retriedTransient && idempotent && (ex is HttpRequestException || ex is IOException))
+            {
+                retriedTransient = true;
                 await Task.Delay(250);
                 continue;
             }
@@ -631,15 +665,17 @@ public sealed class HostBridge : IDisposable
                 _httpGate.Release();
             }
             var statusCode = (int)response.StatusCode;
-            if (statusCode == 429)
+            if (statusCode == 429 && !retriedTransient)
             {
+                retriedTransient = true;
                 response.Dispose();
                 response = null;
                 await Task.Delay(400);
                 continue;
             }
-            if (attempt == 0 && idempotent && statusCode is 502 or 503 or 504)
+            if (!retriedTransient && idempotent && statusCode is 502 or 503 or 504)
             {
+                retriedTransient = true;
                 response.Dispose();
                 response = null;
                 await Task.Delay(350);
@@ -1437,14 +1473,24 @@ public sealed class HostBridge : IDisposable
     {
         var url = GetString(p, "url") ?? throw new ArgumentException("url required");
         var uri = new Uri(url, UriKind.Absolute);
-        var req = BuildRequestMessage(HttpMethod.Get, uri, p);
         using var queueCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         await _imageGate.WaitAsync(queueCts.Token);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         HttpResponseMessage response;
         try
         {
-            response = await SelectHttp(uri, p).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            var req = BuildRequestMessage(HttpMethod.Get, uri, p);
+            try
+            {
+                response = await SelectHttp(uri, p).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            }
+            catch (Exception ex) when (!IsLocalHost(uri) && (GetString(p, "proxy") ?? "global") != "proxy" && IsProxyRefusedError(ex))
+            {
+                _winProxy.MarkProxyUnreachable(TimeSpan.FromSeconds(12));
+                Log("image proxy refused, retrying direct: " + uri.Host);
+                using var directReq = BuildRequestMessage(HttpMethod.Get, uri, p);
+                response = await SelectHttp(uri, p, true).SendAsync(directReq, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            }
         }
         finally
         {
