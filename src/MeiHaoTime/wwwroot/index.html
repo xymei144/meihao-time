@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>莓好时光</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-movie" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="m8 3 4 4 4-4M8 12h.01M8 16h.01M12 12h5M12 16h5"/></symbol>
+    <symbol id="i-show" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8 6 4-6 4z"/></symbol>
+    <symbol id="i-anime" viewBox="0 0 24 24"><path d="m12 3 2.4 4.8L20 8.6l-4 4 .8 5.5-4.8-2.5-4.8 2.5.8-5.5-4-4 5.6-.8z"/></symbol>
+    <symbol id="i-short" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="m10 8 5 4-5 4zM11 19h2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-8-4.8-9.7-9.2A5.3 5.3 0 0 1 12 6a5.3 5.3 0 0 1 9.7 5.8C20 16.2 12 21 12 21z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 15a2 2 0 0 0 .3 1.8l-2.6 2.6a2 2 0 0 0-1.8-.3 2 2 0 0 0-1 1.8v.3h-3.8v-.3a2 2 0 0 0-1-1.8 2 2 0 0 0-1.8.3l-2.6-2.6A2 2 0 0 0 5 15a2 2 0 0 0-1.8-1H3v-3.8h.2A2 2 0 0 0 5 9a2 2 0 0 0-.3-1.8l2.6-2.6a2 2 0 0 0 1.8.3 2 2 0 0 0 1-1.8v-.3h3.8v.3a2 2 0 0 0 1 1.8 2 2 0 0 0 1.8-.3l2.6 2.6A2 2 0 0 0 19 9a2 2 0 0 0 1.8 1h.2V14h-.2a2 2 0 0 0-1.8 1z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-berry" viewBox="0 0 24 24"><path d="M12 7.2c-4.2 0-7.2 3.1-7.2 6.7 0 4.1 3.1 7.1 7.2 7.1s7.2-3 7.2-7.1c0-3.6-3-6.7-7.2-6.7z"/><path d="M12 7.6c-.3-2.2.8-3.9 3.4-4.8.3 2.2-.9 3.9-3.4 4.8z"/><path d="M11.5 7.3c-1.4-1.2-2.9-1.6-4.6-1 .9 1.5 2.4 2.1 4.6 1z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 20h14"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.3 4.7 5.2.7-3.8 3.6.9 5.1-4.6-2.4-4.6 2.4.9-5.1L4.5 9.4l5.2-.7z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-cast" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4-2.5z"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6v12"/><path d="m18 6-9 6 9 6z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 6v12"/><path d="m6 6 9 6-9 6z"/></symbol>
+    <symbol id="i-win-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-win-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></symbol>
+    <symbol id="i-win-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-win-full" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="8" width="10" height="8" rx="1"/></symbol>
+    <symbol id="i-screen-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  </svg>
+
+  <div id="ambientLayer" class="ambient-layer" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-wash"></div>
+  </div>
+
+  <div class="titlebar-drag" id="titlebarDrag" title="拖动窗口，双击最大化/还原"></div>
+  <header class="app-titlebar" id="appTitlebar">
+    <div class="titlebar-brand">
+      <span class="brand-mark">莓</span>
+      <span class="brand-name">莓好时光</span>
+    </div>
+    <div class="win-controls" aria-label="窗口控制">
+      <button class="win-btn" id="winMinBtn" type="button" title="最小化" aria-label="最小化"><svg><use href="#i-win-min"/></svg></button>
+      <button class="win-btn" id="winMaxBtn" type="button" title="最大化/还原" aria-label="最大化/还原"><svg><use href="#i-win-max"/></svg></button>
+      <button class="win-btn close" id="winCloseBtn" type="button" title="关闭" aria-label="关闭"><svg><use href="#i-win-close"/></svg></button>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside class="side-rail" aria-label="侧边导航">
+      <nav class="side-nav top-nav" id="nav" aria-label="主导航">
+        <button class="nav-item active" type="button" data-view="home"><svg><use href="#i-home"/></svg><span>首页</span></button>
+        <button class="nav-item" type="button" data-view="category" data-category="电影"><svg><use href="#i-movie"/></svg><span>电影</span></button>
+        <button class="nav-item" type="button" data-view="category" data-category="电视剧"><svg><use href="#i-tv"/></svg><span>电视剧</span></button>
+        <button class="nav-item" type="button" data-view="category" data-category="综艺"><svg><use href="#i-show"/></svg><span>综艺</span></button>
+        <button class="nav-item" type="button" data-view="category" data-category="动漫"><svg><use href="#i-anime"/></svg><span>动漫</span></button>
+        <button class="nav-item" type="button" data-view="category" data-category="短剧"><svg><use href="#i-short"/></svg><span>短剧</span></button>
+        <button class="nav-item" type="button" data-view="category" data-category="直播"><svg><use href="#i-cast"/></svg><span>直播</span></button>
+        <div class="side-nav-sep" aria-hidden="true"></div>
+        <button class="nav-item" type="button" data-view="favorites"><svg><use href="#i-heart"/></svg><span>收藏</span></button>
+        <button class="nav-item" type="button" data-view="history"><svg><use href="#i-clock"/></svg><span>记录</span></button>
+        <button class="nav-item" type="button" data-view="downloads"><svg><use href="#i-download"/></svg><span>下载</span></button>
+        <button class="nav-item" type="button" data-view="settings"><svg><use href="#i-settings"/></svg><span>设置</span></button>
+      </nav>
+    </aside>
+
+    <header class="topbar" id="topbar">
+      <div class="discovery-wrap">
+        <div class="discovery-slot" id="discoverySlot"></div>
+      </div>
+
+      <div class="topbar-tools">
+        <form class="search" id="searchForm">
+          <svg><use href="#i-search"/></svg>
+          <input id="q" type="search" placeholder="搜索片名、剧集、频道…" autocomplete="off" aria-label="搜索">
+          <button type="submit">搜索</button>
+        </form>
+        <button class="icon-button recent-watch-btn" id="recentWatchBtn" type="button" title="最近观看" aria-label="最近观看"><svg><use href="#i-clock"/></svg></button>
+        <button class="icon-button refresh" id="refreshBtn" type="button" title="刷新"><svg><use href="#i-refresh"/></svg></button>
+      </div>
+    </header>
+
+    <main class="main" id="main">
+      <section id="homePage" class="page">
+        <div class="home-hero-probe" aria-hidden="true"></div>
+        <div id="hero" class="hero"><div class="hero-loading">正在准备今日推荐</div></div>
+        <div class="home-rails-shell">
+          <section id="continueSection" class="home-section hidden">
+            <div class="section-heading">
+              <h2>继续观看</h2>
+              <button class="text-button ios-more" type="button" data-view="history">全部记录<svg><use href="#i-arrow"/></svg></button>
+            </div>
+            <div id="continueRow" class="poster-row"></div>
+          </section>
+          <section class="home-section">
+            <div class="section-heading">
+              <h2>最新上线</h2>
+              <button class="text-button ios-more" type="button" data-view="category" data-category="电影">更多<svg><use href="#i-arrow"/></svg></button>
+            </div>
+            <div id="latestRow" class="poster-row"><div class="loading">加载片单</div></div>
+          </section>
+          <div id="homeRails"></div>
+        </div>
+        <div class="ios-home-tail"></div>
+      </section>
+
+      <section id="browsePage" class="page hidden">
+        <header class="ios-page-head">
+          <button class="ios-circle ios-page-back" type="button" data-view="home" aria-label="返回"><svg><use href="#i-back"/></svg></button>
+          <div class="ios-page-titles">
+            <h1 id="pageTitle">电影</h1>
+            <p id="pageSubtitle"></p>
+          </div>
+          <div class="page-heading-actions">
+            <span id="resultCount" class="result-count"></span>
+            <button id="batchToggle" class="secondary-button hidden" type="button">批量管理</button>
+          </div>
+        </header>
+        <div id="typeFilters" class="filters filter-pills" data-filter-mode="dims">
+          <button class="filter-pill" type="button" data-dim="类型" aria-haspopup="dialog"><span class="fp-label">类型</span><span class="fp-value">不限</span><svg class="ios-chev"><use href="#i-chevron"/></svg></button>
+          <button class="filter-pill" type="button" data-dim="地区" aria-haspopup="dialog"><span class="fp-label">地区</span><span class="fp-value">不限</span><svg class="ios-chev"><use href="#i-chevron"/></svg></button>
+          <button class="filter-pill" type="button" data-dim="语言" aria-haspopup="dialog"><span class="fp-label">语言</span><span class="fp-value">不限</span><svg class="ios-chev"><use href="#i-chevron"/></svg></button>
+          <button class="filter-pill" type="button" data-dim="年份" aria-haspopup="dialog"><span class="fp-label">年份</span><span class="fp-value">不限</span><svg class="ios-chev"><use href="#i-chevron"/></svg></button>
+          <button class="filter-pill" type="button" data-dim="排序" aria-haspopup="dialog"><span class="fp-label">排序</span><span class="fp-value">最新</span><svg class="ios-chev"><use href="#i-chevron"/></svg></button>
+        </div>
+        <div id="filterMatrix" class="filter-matrix"></div>
+        <div class="filter-sheet-scrim hidden" aria-hidden="true"></div>
+        <div class="filter-sheet hidden" role="dialog" aria-modal="true">
+          <div class="filter-sheet-title">筛选<span class="fs-sub"></span></div>
+          <div class="filter-sheet-list"></div>
+        </div>
+        <div id="browseStatus" class="browse-status hidden" role="status"></div>
+        <div id="batchBar" class="batch-bar hidden"><span id="batchCount">已选 0 项</span><button id="batchSelectAll" class="text-button" type="button">全选</button><button id="batchDelete" class="batch-delete" type="button">删除选中</button><button id="batchDone" class="text-button" type="button">完成</button></div>
+        <div id="grid" class="grid"></div>
+        <div id="more" class="more hidden"><button id="moreBtn" class="secondary-button" type="button">加载更多</button></div>
+      </section>
+
+      <section id="downloadsPage" class="page downloads-page hidden">
+        <header class="ios-page-head">
+          <div class="ios-page-titles"><h1>下载</h1><p>离线内容</p></div>
+        </header>
+        <div class="ios-empty-state">
+          <span class="ios-empty-icon"><svg><use href="#i-download"/></svg></span>
+          <b>还没有下载的内容</b>
+          <span>下载功能将在后续版本提供</span>
+        </div>
+      </section>
+
+      <section id="settings" class="page settings-page hidden">
+        <nav class="pc-settings-nav" aria-label="设置分类">
+          <a href="#group-general">外观与显示</a>
+          <a href="#group-browse">首页与浏览</a>
+          <a href="#group-sources">内容源管理</a>
+          <a href="#playbackDanmakuGroup">播放、内核与弹幕</a>
+          <a href="#networkSettings">网络与存储</a>
+          <a href="#diagnosticsGroup">备份、诊断与关于</a>
+        </nav>
+        <header class="ios-page-head ios-settings-head">
+          <div class="ios-page-titles"><h1>设置</h1><p>内容源、网络与播放偏好</p></div>
+        </header>
+
+        <div id="group-general" class="ios-group" data-group="general">
+          <div class="ios-group-title">通用</div>
+          <div class="ios-card">
+            <div class="ios-row">
+              <span class="ios-row-icon"><svg><use href="#i-tv"/></svg></span>
+              <span class="ios-row-label">外观与显示</span>
+              <span class="ios-row-value">暗夜磨砂玻璃</span>
+              <svg class="ios-row-chev"><use href="#i-arrow"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div id="group-browse" class="ios-group" data-group="browse">
+          <div class="ios-group-title">浏览</div>
+          <div class="ios-card">
+            <div class="ios-row">
+              <span class="ios-row-icon"><svg><use href="#i-home"/></svg></span>
+              <span class="ios-row-label">首页内容</span>
+              <span class="ios-row-value">全部源</span>
+              <svg class="ios-row-chev"><use href="#i-arrow"/></svg>
+            </div>
+            <div class="ios-row">
+              <span class="ios-row-icon"><svg><use href="#i-heart"/></svg></span>
+              <span class="ios-row-label">收藏管理</span>
+              <button class="text-button ios-row-action" type="button" data-view="favorites">查看</button>
+              <svg class="ios-row-chev"><use href="#i-arrow"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div id="group-sources" class="ios-group" data-group="sources">
+          <div class="ios-group-title">内容源 <span id="sourceSummary" class="ios-group-note"></span></div>
+          <div class="ios-card">
+            <div class="ios-row ios-row-dense">
+              <span class="ios-row-label">全部测速</span>
+              <button id="testAll" class="mini-button" type="button">测速</button>
+            </div>
+            <div class="source-type-chips" aria-label="源类型筛选"></div>
+            <div class="source-add source-filter-add"><input id="sourceFilter" type="search" placeholder="查找内容源" autocomplete="off" aria-label="查找内容源"></div>
+            <div class="source-add"><input id="sourceUrl" type="url" placeholder="粘贴播放源 API 或 .webox.js / .enc 地址"><button id="addSource" class="primary-button" type="button">添加</button></div>
+            <div class="source-add subscription-add"><input id="subscriptionUrl" type="url" placeholder="粘贴订阅、WeBox 清单或配置 JSON 地址"><button id="importSubscription" class="secondary-button" type="button">导入订阅</button></div>
+            <div class="source-actions-line"><button id="importConfigBtn" class="secondary-button" type="button">导入本地配置</button><span>支持 JSON / TXT / WeBox 清单 / .js / .enc，可一次选多个</span><input id="configInput" type="file" accept=".json,.txt,.js,.enc" multiple hidden></div>
+            <div id="importReport" class="import-report hidden"></div>
+            <div id="sourceList" class="source-list"></div>
+          </div>
+        </div>
+
+        <div id="group-data" class="ios-group" data-group="data">
+          <div class="ios-group-title">数据</div>
+          <div class="ios-card">
+            <div class="ios-row">
+              <span class="ios-row-icon"><svg><use href="#i-clock"/></svg></span>
+              <span class="ios-row-label">观看记录<small>只保存在这台电脑</small></span>
+              <button id="clearHistory" class="secondary-button" type="button">清空</button>
+            </div>
+            <div class="ios-row">
+              <span class="ios-row-icon"><svg><use href="#i-refresh"/></svg></span>
+              <span class="ios-row-label">恢复默认片源<small>重新加入内置的公开播放源</small></span>
+              <button id="restoreBtn" class="secondary-button" type="button">恢复</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="group-about" class="ios-group" data-group="about">
+          <div class="ios-group-title">关于</div>
+          <div class="ios-card">
+            <div class="ios-row">
+              <span class="ios-row-icon"><svg><use href="#i-berry"/></svg></span>
+              <span class="ios-row-label">莓好时光 <span id="aboutModeBadge" class="kind-badge"></span></span>
+              <span class="ios-row-value" id="aboutVersion">0.4.0</span>
+            </div>
+            <div class="settings-about"><span id="aboutDataDir">数据目录：读取中...</span><br>支持 MacCMS（JSON / XML）与 WeBox JS 播放源。JS 源在独立沙箱中运行。</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="notice" class="notice" role="status"></div>
+
+  <div id="detail" class="overlay hidden">
+    <div class="detail-sheet">
+      <div id="detailBackdrop" class="detail-backdrop"></div>
+      <header class="ios-detail-head">
+        <button class="ios-circle close" type="button" data-close="detail" aria-label="关闭"><svg><use href="#i-back"/></svg></button>
+        <span class="ios-detail-pill">影片详情</span>
+      </header>
+
+      <div class="detail-hero">
+        <img id="detailPoster" class="detail-poster" alt="">
+        <div class="detail-copy">
+          <h1 id="detailTitle"></h1>
+          <div id="detailMeta" class="detail-meta"></div>
+          <div class="detail-cast" aria-label="演职员"></div>
+          <div class="detail-actions">
+            <button id="detailPlay" class="primary-button" type="button"><svg><use href="#i-play"/></svg>立即播放</button>
+            <button id="detailFavorite" class="secondary-button" type="button"><svg><use href="#i-heart"/></svg><span>收藏</span></button>
+            <button id="detailDownload" class="secondary-button detail-download-btn" type="button" title="离线下载"><svg><use href="#i-download"/></svg><span>下载</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-body">
+        <div class="detail-main">
+          <div class="detail-synopsis"><h2>剧情简介</h2><p id="detailOverview"></p></div>
+          <div class="detail-reco" aria-label="相关推荐">
+            <h2>相关推荐</h2>
+            <div class="detail-reco-hint" id="detailReco">暂无推荐数据</div>
+          </div>
+        </div>
+        <div class="detail-side">
+          <div class="episode-section">
+            <div class="episode-lines-head"><h2>播放线路</h2><span class="ios-note">来源与线路</span></div>
+            <div class="episode-selects">
+              <label class="ios-select"><select id="sourceSelect" aria-label="选择播放源"></select><svg class="ios-chev"><use href="#i-chevron"/></svg></label>
+              <label class="ios-select"><select id="lineSelect" aria-label="选择线路"></select><svg class="ios-chev"><use href="#i-chevron"/></svg></label>
+            </div>
+            <div class="episode-heading"><h2>选集</h2><span id="episodeCount" class="ios-note"></span></div>
+            <div id="episodes" class="episodes"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="player" class="player-page hidden">
+    <div class="player-shell">
+      <input type="checkbox" id="epToggle" class="ios-ep-toggle">
+      <div class="player-main">
+        <div id="videoStage" class="video-stage">
+          <video id="video" playsinline></video>
+          <div id="danmakuLayer" class="danmaku-layer" aria-hidden="true"></div>
+          <div id="buffering" class="buffering hidden"><span></span></div>
+          <button id="bigPlay" class="big-play hidden" type="button" aria-label="继续播放"><svg><use href="#i-play"/></svg></button>
+          <header class="player-header">
+            <div class="player-header-left">
+              <button class="ios-circle player-back" type="button" data-close="player" aria-label="返回"><svg><use href="#i-back"/></svg></button>
+              <span id="playerTopTitle" class="player-top-title"></span>
+              <span id="playState" class="play-state"></span>
+            </div>
+            <div class="player-top-actions">
+              <button id="audioMinBtn" class="control-button hidden" type="button">后台小窗</button>
+              <select id="playerSource" aria-label="切换播放源"></select>
+              <select id="playerLine" aria-label="切换线路"></select>
+              <button id="screenshotBtn" class="control-button" type="button" aria-label="截图" title="截图">截图</button>
+              <button id="playerMoreBtn" class="control-button" type="button" aria-label="更多" title="更多设置" aria-expanded="false"><svg><use href="#i-settings"/></svg><span>更多</span></button>
+            </div>
+            <div id="playerMoreMenu" class="player-more-menu hidden" role="menu">
+              <div class="pm-row"><span>画面比例</span><button id="aspectBtn" class="control-button" type="button" aria-label="画面比例">比例:适应</button></div>
+              <div class="pm-row" id="playerSubMoreSlot"><span>外挂字幕</span></div>
+              <div class="pm-row"><span>画中画</span><button id="pipBtn" class="control-button" type="button" aria-label="画中画"><svg><use href="#i-cast"/></svg><span>开启画中画</span></button></div>
+              <div class="pm-row"><span>定时关闭</span><select id="sleepSelect" aria-label="定时关闭"><option value="0">定时:关</option><option value="episode">播完本集</option><option value="15">15分钟</option><option value="30">30分钟</option><option value="60">60分钟</option></select></div>
+            </div>
+          </header>
+          <div id="playerControls" class="player-controls">
+            <div class="control-progress-row">
+              <input id="seek" class="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="播放进度">
+              <span id="playerTime" class="player-time">00:00 / 00:00</span>
+            </div>
+            <div class="control-main-row">
+              <div class="ctrl-left">
+                <button id="muteToggle" class="control-button" type="button" aria-label="静音">🔊</button>
+                <input id="volume" class="volume" type="range" min="0" max="1" value="1" step="0.05" aria-label="音量">
+              </div>
+              <div class="ctrl-center">
+                <button id="prevEpisode" class="control-button" type="button" aria-label="上一集" title="上一集"><svg><use href="#i-prev"/></svg></button>
+                <button id="playToggle" class="control-button play-main-btn" type="button" aria-label="播放/暂停">▶</button>
+                <button id="nextEpisode" class="control-button" type="button" aria-label="下一集" title="下一集"><svg><use href="#i-next"/></svg></button>
+              </div>
+              <div class="ctrl-right">
+                <select id="qualitySelect" aria-label="画质"><option value="-1">自动画质</option></select>
+                <select id="speed" aria-label="播放速度"><option value="0.5">0.5×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select>
+                <button id="danmakuToggle" class="control-button" type="button" aria-label="弹幕开关">弹幕:开</button>
+                <select id="audioTrackSelect" class="hidden" aria-label="音轨"></select>
+                <select id="subtitleTrackSelect" class="hidden" aria-label="字幕"></select>
+                <span id="playerEngineSlot" class="ctrl-slot"></span>
+                <button id="windowFullBtn" class="control-button" type="button" aria-label="软件窗口铺满" title="软件窗口铺满"><svg><use href="#i-win-full"/></svg></button>
+                <button id="fullscreenBtn" class="control-button" type="button" aria-label="显示器全屏" title="显示器全屏"><svg><use href="#i-screen-full"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <button id="asideEdgeHandle" class="aside-edge-handle" type="button" title="收起侧边栏" aria-label="切换侧边栏">›</button>
+        </div>
+      </div>
+
+      <aside class="player-aside">
+        <div class="aside-tabs" role="tablist">
+          <input type="radio" name="asideTab" id="asideTabList" class="aside-radio" checked>
+          <input type="radio" name="asideTab" id="asideTabEpg" class="aside-radio">
+          <input type="radio" name="asideTab" id="asideTabTalk" class="aside-radio">
+          <input type="radio" name="asideTab" id="asideTabReco" class="aside-radio">
+          <label class="aside-tab" for="asideTabList">播放列表</label>
+          <label class="aside-tab hidden" for="asideTabEpg">节目单</label>
+          <label class="aside-tab" for="asideTabTalk">讨论</label>
+          <label class="aside-tab" for="asideTabReco">为你推荐</label>
+        </div>
+
+        <div class="aside-panel aside-panel-list">
+          <h1 id="playerTitle" class="aside-title"></h1>
+          <p id="playerSourceLabel" class="aside-sub"></p>
+          <div class="aside-actions">
+            <button id="playerCopyDiag" class="aside-action" type="button" title="复制当前播放诊断信息"><svg><use href="#i-refresh"/></svg><span>诊断</span></button>
+            <button id="playerFavorite" class="aside-action" type="button" aria-label="收藏"><svg><use href="#i-heart"/></svg><span>收藏</span></button>
+            <button id="playerDownload" class="aside-action" type="button" title="离线下载"><svg><use href="#i-download"/></svg><span>下载</span></button>
+          </div>
+          <div class="aside-episodes">
+            <div class="aside-ep-head"><h2>选集</h2><span id="episodeHint"></span></div>
+            <div id="playerEpisodes" class="player-episodes ep-grid"></div>
+          </div>
+        </div>
+
+        <div class="aside-panel aside-panel-epg">
+          <div id="liveEpgBox" style="display:flex;flex-direction:column;height:100%;min-height:0;"></div>
+        </div>
+        <div class="aside-panel aside-panel-talk">
+          <div class="aside-empty"><b>弹幕与讨论</b>在「设置 → 播放与弹幕」配置弹幕服务后即可自动加载弹幕</div>
+        </div>
+        <div class="aside-panel aside-panel-reco">
+          <div class="aside-empty"><b>推荐位尚未开放</b>会按当前片名推荐同类内容</div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="audioMiniPlayer" class="audio-mini-player hidden">
+    <img id="miniAudioCover" class="mini-audio-cover hidden" alt="">
+    <div class="mini-audio-info">
+      <b id="miniAudioTitle"></b>
+      <span id="miniAudioSub"></span>
+      <div class="progress-line"><span id="miniAudioBar" style="width:0%"></span></div>
+    </div>
+    <button id="miniAudioPlay" class="mini-button" type="button">❚❚</button>
+    <button id="miniAudioExpand" class="mini-button" type="button">展开</button>
+    <button id="miniAudioClose" class="mini-button danger" type="button">关闭</button>
+  </div>
+
+  <div id="posterLightbox" class="poster-lightbox hidden" role="dialog" aria-modal="true">
+    <button class="ios-circle lightbox-close" type="button" data-close-lightbox aria-label="关闭大图">✕</button>
+    <img id="posterLightboxImg" alt="海报预览">
+  </div>
+
+  <script>
+    /* 纯展示壳层与五维筛选胶水：不改 app.js DOM 契约 */
+    (function () {
+      var RAIL_CATEGORY = {
+        "热门电影": "电影", "热播剧集": "电视剧", "综艺精选": "综艺",
+        "热门动漫": "动漫", "短剧推荐": "短剧", "最新上线": "电影"
+      };
+
+      function callWindowHost(method) {
+        try {
+          if (typeof window.__nativeSync === "function") {
+            return window.__nativeSync(JSON.stringify({ method: method, params: {} }));
+          }
+        } catch (e) { }
+        return null;
+      }
+
+      function adoptDiscovery() {
+        var slot = document.querySelector(".discovery-slot");
+        var button = document.getElementById("discoverySwitch");
+        if (!slot || !button) return;
+        if (!slot.contains(button)) {
+          slot.appendChild(button);
+          try { updateDiscoveryLabel(); } catch (e) { }
+        }
+        var bar = document.getElementById("discoveryBar");
+        if (bar && !bar.children.length) bar.remove();
+      }
+
+      function fill() {
+        adoptDiscovery();
+        document.querySelectorAll("#homePage .section-heading").forEach(function (head) {
+          if (head.querySelector(".ios-more")) return;
+          var node = head.querySelector("h2");
+          var name = node ? node.textContent.trim() : "";
+          var category = RAIL_CATEGORY[name];
+          if (!category) return;
+          var more = document.createElement("button");
+          more.className = "text-button ios-more";
+          more.type = "button";
+          more.setAttribute("data-view", "category");
+          more.setAttribute("data-category", category);
+          more.innerHTML = '更多<svg><use href="#i-arrow"/></svg>';
+          head.appendChild(more);
+        });
+        var box = document.getElementById("episodes");
+        var out = document.getElementById("episodeCount");
+        if (box && out) {
+          var n = box.querySelectorAll(".episode").length;
+          out.textContent = n ? "共 " + n + " 集" : "";
+        }
+      }
+
+      var pending = 0;
+      var observer = new MutationObserver(function () {
+        if (pending) return;
+        pending = setTimeout(function () { pending = 0; fill(); }, 50);
+      });
+
+      var CATEGORY_TYPES = {
+        "电影": ["动作", "喜剧", "科幻", "爱情", "悬疑", "惊悚", "恐怖", "犯罪", "剧情", "战争", "奇幻", "冒险", "动画", "家庭", "历史", "传记", "灾难", "武侠", "古装", "西部", "纪录"],
+        "电视剧": ["都市", "古装", "悬疑", "刑侦", "谍战", "科幻", "爱情", "喜剧", "剧情", "家庭", "年代", "青春", "偶像", "武侠", "仙侠", "历史", "战争", "犯罪", "奇幻", "军旅"],
+        "综艺": ["真人秀", "选秀", "脱口秀", "访谈", "音乐", "舞蹈", "美食", "旅行", "游戏", "搞笑", "情感", "职场", "亲子", "文化", "体育"],
+        "动漫": ["热血", "战斗", "奇幻", "穿越", "科幻", "冒险", "搞笑", "校园", "恋爱", "悬疑", "治愈", "日常", "机战", "运动", "萌系", "励志", "国漫", "日漫"],
+        "短剧": ["都市", "甜宠", "虐恋", "古装", "逆袭", "重生", "穿越", "战神", "总裁", "豪门", "闪婚", "萌宝", "复仇", "神医", "赘婿", "年代", "玄幻", "悬疑", "职场", "家庭", "校园", "搞笑", "权谋", "仙侠"]
+      };
+      var CATEGORY_ALIASES = { "电影": "电影", "电视剧": "电视剧", "剧集": "电视剧", "综艺": "综艺", "动漫": "动漫", "短剧": "短剧" };
+      function typeOptions() {
+        var title = (document.getElementById("pageTitle") || {}).textContent || "";
+        var key = CATEGORY_ALIASES[title] || "电影";
+        return ["不限"].concat(CATEGORY_TYPES[key] || CATEGORY_TYPES["电影"]);
+      }
+      function categoryDims() {
+        var title = (document.getElementById("pageTitle") || {}).textContent || "";
+        if (/直播/.test(title)) return [];
+        if (/综艺/.test(title)) return ["类型", "地区", "年份", "状态", "排序"];
+        if (/动漫/.test(title)) return ["类型", "地区", "状态", "年份", "排序"];
+        if (/短剧/.test(title)) return ["形式", "频道", "类型", "状态", "排序"];
+        if (/电视剧|剧集/.test(title)) return ["类型", "地区", "年份", "状态", "排序"];
+        return ["类型", "地区", "年份", "排序"];
+      }
+      var FILTER_DIMS = {
+        "形式": ["不限", "真人", "AI", "动漫", "沙雕动画"],
+        "频道": ["不限", "男频", "女频"],
+        "状态": ["不限", "连载中", "已完结"],
+        "类型": ["不限"],
+        "地区": ["不限", "中国大陆", "中国香港", "中国台湾", "美国", "日本", "韩国", "英国", "法国"],
+        "语言": ["不限", "国语", "粤语", "英语", "日语", "韩语"],
+        "年份": ["不限", "2026", "2025", "2024", "2023", "2020-2029", "2010-2019", "更早"],
+        "排序": ["最新", "最热", "评分", "片名"]
+      };
+      var DEFAULT_VALUES = { "形式": "不限", "频道": "不限", "类型": "不限", "地区": "不限", "语言": "不限", "年份": "不限", "排序": "最新" };
+      var filterState = {};
+
+      function renderMatrix() {
+        var bp = document.getElementById("browsePage");
+        if (bp && bp.classList.contains("source-browse-mode")) return;
+        var box = document.getElementById("filterMatrix");
+        if (!box) return;
+        var dims = categoryDims();
+        if (!dims.length) { box.innerHTML = ""; return; }
+        var html = "";
+        dims.forEach(function (dim) {
+          var options = dim === "类型" ? typeOptions() : (FILTER_DIMS[dim] || []);
+          var rawCurrent = filterState[dim] || ((window.__browseFilters || {})[dim]) || DEFAULT_VALUES[dim];
+          var current = rawCurrent === "全部" ? "不限" : (rawCurrent === "综合推荐" ? "最新" : rawCurrent);
+          html += '<div class="fm-row" data-dim-row="' + dim + '"><span class="fm-label">' + dim + '</span>';
+          options.forEach(function (option) {
+            html += '<button type="button" class="fm-chip' + (option === current ? ' active' : '') + '" data-dim="' + dim + '" data-value="' + option + '">' + option + '</button>';
+          });
+          html += '</div>';
+        });
+        html += '<div class="fm-actions"><button type="button" class="fm-reset" id="fmReset">重置筛选</button></div>';
+        box.innerHTML = html;
+      }
+
+      function applyFilter(dim, option) {
+        filterState[dim] = option;
+        renderMatrix();
+        var next = Object.assign({ 形式: "不限", 频道: "不限", 类型: "不限", 地区: "不限", 语言: "不限", 年份: "不限", 排序: "最新" }, window.__browseFilters || {}, filterState);
+        window.__browseFilters = next;
+        try { window.dispatchEvent(new CustomEvent("browsefilterschange")); } catch (e) { }
+      }
+
+      function wireChrome() {
+        var main = document.getElementById("main");
+        var topbar = document.getElementById("topbar");
+        var lastView = document.body.dataset.view || "home";
+        if (main && topbar) {
+          var syncScroll = function () {
+            var curView = document.body.dataset.view || "home";
+            topbar.classList.toggle("scrolled", main.scrollTop > 18 || curView !== "home");
+            if (curView !== lastView) {
+              lastView = curView;
+              var activeEl = curView === "home"
+                ? document.getElementById("homePage")
+                : curView === "settings"
+                  ? document.getElementById("settings")
+                  : document.getElementById("browsePage");
+              if (activeEl) {
+                activeEl.classList.remove("view-enter");
+                void activeEl.offsetWidth;
+                activeEl.classList.add("view-enter");
+              }
+            }
+          };
+          main.addEventListener("scroll", syncScroll, { passive: true });
+          new MutationObserver(syncScroll).observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
+        }
+
+        var drag = document.getElementById("titlebarDrag");
+        if (drag) {
+          drag.addEventListener("mousedown", function (e) {
+            if (e.button === 0 && e.detail === 1) callWindowHost("window.drag");
+          });
+          drag.addEventListener("dblclick", function () {
+            callWindowHost("window.toggleMaximize");
+          });
+        }
+        var minBtn = document.getElementById("winMinBtn");
+        var maxBtn = document.getElementById("winMaxBtn");
+        var closeBtn = document.getElementById("winCloseBtn");
+        if (minBtn) minBtn.addEventListener("click", function () { callWindowHost("window.minimize"); });
+        if (maxBtn) maxBtn.addEventListener("click", function () { callWindowHost("window.toggleMaximize"); });
+        if (closeBtn) closeBtn.addEventListener("click", function () { callWindowHost("window.close"); });
+
+        if (window.chrome && chrome.webview && chrome.webview.addEventListener) {
+          chrome.webview.addEventListener("message", function (event) {
+            var data = event.data;
+            if (data && data.type === "fullscreenChanged") {
+              document.body.classList.toggle("is-fullscreen", !!data.fullscreen);
+            }
+          });
+        }
+        document.addEventListener("fullscreenchange", function () {
+          document.body.classList.toggle("is-fullscreen", !!document.fullscreenElement);
+        });
+      }
+
+      function boot() {
+        wireChrome();
+        var matrix = document.getElementById("filterMatrix");
+        if (matrix) {
+          matrix.addEventListener("click", function (event) {
+            if (event.target.closest("#fmReset")) {
+              event.preventDefault();
+              filterState = {};
+              window.__browseFilters = { 形式: "不限", 频道: "不限", 类型: "不限", 地区: "不限", 语言: "不限", 年份: "不限", 排序: "最新" };
+              try { window.dispatchEvent(new CustomEvent("browsefilterschange")); } catch (e) { }
+              renderMatrix();
+              return;
+            }
+            var chip = event.target.closest(".fm-chip");
+            if (!chip) return;
+            event.preventDefault();
+            applyFilter(chip.dataset.dim, chip.dataset.value);
+          });
+          renderMatrix();
+          var pageTitle = document.getElementById("pageTitle");
+          var lastCategory = pageTitle ? pageTitle.textContent : "";
+          if (pageTitle) {
+            new MutationObserver(function () {
+              var title = pageTitle.textContent || "";
+              if (title && title !== lastCategory) {
+                lastCategory = title;
+                filterState = {};
+                renderMatrix();
+              }
+            }).observe(pageTitle, { childList: true, characterData: true, subtree: true });
+          }
+        }
+        fill();
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+      else boot();
+    })();
+  </script>
+  <script src="bridge.js"></script><script src="hls.min.js"></script><script src="app.js"></script><script src="danmaku.js"></script><script src="webox-features.js"></script><script src="webox-parity.js"></script><script src="webox-player-pro.js"></script><script src="ui-immersive.js"></script>
+</body>
+</html>
