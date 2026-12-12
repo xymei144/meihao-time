@@ -743,20 +743,71 @@
             b.addEventListener("click", async () => {
               try {
                 api().notice("正在加载回看流…", false, 2000);
+                const curEp = candidate.lines[lineIndex].episodes[episodeIndex] || ep;
+                const liveEpOrigin = curEp._liveOrigin || { ...curEp };
                 let playUrl = m3uCatchupUrl;
-                let headers = ep.headers || null;
-                if (ep?.jsLink) {
-                  const res = await api().jsCall(source, "play", { link: ep.jsLink, __wbStartTime: p.startTime, __wbEndTime: p.endTime, __wbPurpose: "playback" }, 30000);
-                  const pick = (res || []).find((x) => x?.url || x?.manifest);
+                let headers = liveEpOrigin.headers || null;
+                let processor = null;
+                let mime = "";
+                let allStreams = liveEpOrigin.allStreams || [];
+                let isHlsStream = /\.m3u8(\?|$)/i.test(playUrl);
+                let isCenc = false;
+                let rawUrl = "";
+
+                if (liveEpOrigin?.jsLink) {
+                  const res = await api().jsCall(source, "play", { link: liveEpOrigin.jsLink, __wbStartTime: p.startTime, __wbEndTime: p.endTime, __wbPurpose: "playback" }, 30000);
+                  const list = Array.isArray(res) ? res : [];
+                  const pick = list.find((x) => x && typeof x.url === "string" && /^https?:\/\//i.test(x.url))
+                    || list.find((x) => x && typeof x.manifest === "string" && x.manifest.startsWith("#EXTM3U"));
                   if (!pick) throw new Error("回看地址不可用");
-                  playUrl = pick.url;
-                  headers = pick.headers || null;
+                  allStreams = list;
+                  headers = pick.headers && typeof pick.headers === "object" ? pick.headers : null;
+                  processor = pick.processor && typeof pick.processor === "object" ? pick.processor : null;
+                  mime = pick.mime || pick.mimeType || "";
+                  if (pick.cenc && pick.url) {
+                    const reg = window.__hostCall("media.registerCenc", {
+                      url: pick.url,
+                      headers: headers || {},
+                      cenc: pick.cenc
+                    });
+                    rawUrl = pick.url;
+                    playUrl = reg.url;
+                    mime = "video/mp4";
+                    isHlsStream = false;
+                    isCenc = true;
+                  } else if (pick.url) {
+                    playUrl = pick.url;
+                    isHlsStream = /\.m3u8(\?|$)/i.test(playUrl) || /mpegurl/i.test(mime);
+                  } else if (pick.manifest) {
+                    playUrl = api().manifestToBlobUrl(pick.manifest, pick.baseUrl);
+                    isHlsStream = true;
+                  }
                 }
                 if (!playUrl) throw new Error("回看地址不可用");
-                const liveUrlOrigin = ep.url;
                 const catchupDur = Math.max(0, (p.endTime || 0) - (p.startTime || 0));
-                const playEpisodeCopy = { ...ep, url: playUrl, headers, hls: /\.m3u8/i.test(playUrl), isLive: false, catchupDuration: catchupDur };
+                const playEpisodeCopy = {
+                  ...liveEpOrigin,
+                  _liveOrigin: liveEpOrigin,
+                  url: playUrl,
+                  rawUrl,
+                  headers,
+                  processor,
+                  mime,
+                  allStreams,
+                  hls: isHlsStream,
+                  isCenc,
+                  isLive: false,
+                  catchupDuration: catchupDur,
+                  catchupStart: p.startTime,
+                  catchupEnd: p.endTime
+                };
                 candidate.lines[lineIndex].episodes[episodeIndex] = playEpisodeCopy;
+                if (api().state?.play) {
+                  api().state.play.autoEngineFallbackTried = false;
+                  api().state.play.failoverCount = 0;
+                  api().state.play.virtualDuration = catchupDur;
+                  api().state.play.seekOffset = 0;
+                }
                 api().playUrl(playUrl, 0, candidate, lineIndex, episodeIndex);
                 let backBtn = $("#epgBackToLiveBtn");
                 if (!backBtn) {
@@ -768,8 +819,15 @@
                   panel.querySelector(".epg-toolbar")?.appendChild(backBtn);
                 }
                 backBtn.onclick = () => {
-                  candidate.lines[lineIndex].episodes[episodeIndex] = { ...ep, url: liveUrlOrigin, isLive: true, catchupDuration: 0 };
-                  api().playUrl(liveUrlOrigin, 0, candidate, lineIndex, episodeIndex);
+                  const restoredLive = { ...liveEpOrigin, isLive: true, catchupDuration: 0 };
+                  candidate.lines[lineIndex].episodes[episodeIndex] = restoredLive;
+                  if (api().state?.play) {
+                    api().state.play.autoEngineFallbackTried = false;
+                    api().state.play.failoverCount = 0;
+                    api().state.play.virtualDuration = 0;
+                    api().state.play.seekOffset = 0;
+                  }
+                  api().playUrl(restoredLive.url, 0, candidate, lineIndex, episodeIndex);
                   backBtn.remove();
                 };
               } catch (err) {

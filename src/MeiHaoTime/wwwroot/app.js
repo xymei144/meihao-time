@@ -5072,6 +5072,7 @@ function showBuffering(show) {
 }
 
 function updateTimeUi() {
+  if (state.play?.isSeeking) return;
   const video = $("#video");
   const rawDur = Number.isFinite(video.duration) ? video.duration : 0;
   const vDur = state.play?.virtualDuration || 0;
@@ -5132,7 +5133,7 @@ async function beginPlayback(lineIndex, episodeIndex, startAt = 0) {
   const line = candidate.lines[lineIndex];
   const episode = line?.episodes[episodeIndex];
   if (!episode) { notice("这一集没有播放地址", true); return; }
-  state.play = { lineIndex, episodeIndex, startAt, failoverCount: 0, virtualDuration: episode.catchupDuration || 0, seekOffset: 0 };
+  state.play = { lineIndex, episodeIndex, startAt, failoverCount: 0, autoEngineFallbackTried: false, virtualDuration: episode.catchupDuration || 0, seekOffset: 0, isSeeking: false };
   saveHistory();
   $("#detail").classList.add("hidden");
   document.body.classList.add("player-mode");
@@ -5272,6 +5273,7 @@ function createWeBoxHlsLoader(source, episode, adFilter) {
       this.stats.loading.start = this.stats.trequest;
       try {
         let targetUrl = context.url;
+        let resolvedUrl = targetUrl;
         let headers = { ...baseHeaders };
         let method = "GET";
         if (proc?.request && isJsSource(source)) {
@@ -5282,7 +5284,10 @@ function createWeBoxHlsLoader(source, episode, adFilter) {
             context: proc.context || {},
             purpose: context.type || "segment"
           }, 20000);
-          if (reqSpec?.url) targetUrl = reqSpec.url;
+          if (reqSpec?.url) {
+            targetUrl = reqSpec.url;
+            resolvedUrl = targetUrl;
+          }
           if (reqSpec?.headers && typeof reqSpec.headers === "object") headers = { ...headers, ...reqSpec.headers };
           if (reqSpec?.method) method = reqSpec.method;
         }
@@ -5303,18 +5308,37 @@ function createWeBoxHlsLoader(source, episode, adFilter) {
         const resp = JSON.parse(raw);
         this.stats.tfirst = performance.now();
         this.stats.loading.first = this.stats.tfirst;
-        if (resp.statusCode < 200 || resp.statusCode >= 400) {
-          callbacks.onError({ code: resp.statusCode, text: "HTTP " + resp.statusCode }, context, resp);
-          return;
-        }
+        resolvedUrl = resp.url || targetUrl;
         let data = resp.data;
+        if (resp.statusCode < 200 || resp.statusCode >= 400) {
+          let recovered = false;
+          if (!isBinary && proc?.playlist && isJsSource(source)) {
+            try {
+              const pl = await jsCall(source, "mediaPlaylist", {
+                url: resolvedUrl,
+                manifest: String(data || ""),
+                context: proc.context || {}
+              }, 20000);
+              if (pl?.manifest) {
+                data = pl.manifest;
+                if (pl.baseUrl) resolvedUrl = pl.baseUrl;
+                recovered = true;
+              }
+            } catch { }
+          }
+          if (!recovered) {
+            callbacks.onError({ code: resp.statusCode, text: "HTTP " + resp.statusCode }, context, resp);
+            return;
+          }
+        }
         if (!isBinary && proc?.playlist && isJsSource(source) && String(data || "").startsWith("#EXTM3U")) {
           const pl = await jsCall(source, "mediaPlaylist", {
-            url: resp.url || targetUrl,
+            url: resolvedUrl,
             manifest: String(data),
             context: proc.context || {}
           }, 20000);
           if (pl?.manifest) data = pl.manifest;
+          if (pl?.baseUrl) resolvedUrl = pl.baseUrl;
         }
         if (!isBinary && adFilter && String(data || "").includes("#EXT-X-DISCONTINUITY")) {
           data = stripHlsDiscontinuityAds(String(data));
@@ -5352,7 +5376,7 @@ function createWeBoxHlsLoader(source, episode, adFilter) {
         }
         this.stats.tload = performance.now();
         this.stats.loading.end = this.stats.tload;
-        callbacks.onSuccess({ url: resp.url || targetUrl, data: payload }, this.stats, context, resp);
+        callbacks.onSuccess({ url: resolvedUrl, data: payload }, this.stats, context, resp);
       } catch (error) {
         if (!this.aborted) {
           callbacks.onError({ code: 0, text: error?.message || String(error) }, context, null);
@@ -5559,7 +5583,7 @@ function playUrl(url, startAt, candidate, lineIndex, episodeIndex) {
           }, wait);
           return;
         }
-        const isLiveStream = !!(candidate?.detail?._isLive || state.detail?.item?.isLive);
+        const isLiveStream = !(episode?.catchupDuration > 0) && !!(candidate?.detail?._isLive || state.detail?.item?.isLive);
         if (isLiveStream && episode?.jsLink && (state.play.liveRefreshCount || 0) < 2) {
           state.play.liveRefreshCount = (state.play.liveRefreshCount || 0) + 1;
           showBuffering(true);
@@ -5596,6 +5620,19 @@ function playUrl(url, startAt, candidate, lineIndex, episodeIndex) {
 
 function tryFailover(reason) {
   if (!state.detail || !state.play) return;
+  const curCand = state.detail.candidates[state.detail.candidateIndex];
+  const curEp = curCand?.lines?.[state.play.lineIndex]?.episodes?.[state.play.episodeIndex];
+  if (typeof window.__meihaoTryAutoEngineFallback === "function") {
+    const handled = window.__meihaoTryAutoEngineFallback({
+      url: curEp?.rawUrl || curEp?.url || state.play.currentUrl || "",
+      startAt: currentPlaybackClock().position,
+      candidate: curCand,
+      lineIndex: state.play.lineIndex,
+      episodeIndex: state.play.episodeIndex,
+      reason
+    });
+    if (handled) return;
+  }
   state.play.failoverCount = (state.play.failoverCount || 0) + 1;
   if (state.play.failoverCount > 3) {
     notice("所有线路都播放失败：" + reason, true, 7000);
@@ -6832,7 +6869,28 @@ function bindEvents() {
     $("#playState").textContent = level < 0 ? "自动画质" : "已切换画质";
     revealControls();
   });
-  $("#seek").addEventListener("input", (event) => {
+  const seekEl = $("#seek");
+  const clearSeekFlag = () => { if (state.play) state.play.isSeeking = false; };
+  seekEl.addEventListener("pointerdown", () => { if (state.play) state.play.isSeeking = true; });
+  seekEl.addEventListener("pointerup", clearSeekFlag);
+  seekEl.addEventListener("blur", clearSeekFlag);
+  seekEl.addEventListener("input", (event) => {
+    const video = $("#video");
+    const rawDur = Number.isFinite(video.duration) ? video.duration : 0;
+    const vDur = state.play?.virtualDuration || 0;
+    const duration = (vDur > 0 && (rawDur <= 0 || rawDur < vDur - 2)) ? vDur : rawDur;
+    if (duration <= 0) return;
+    if (state.play) state.play.isSeeking = true;
+    const percent = Number(event.target.value) || 0;
+    const targetSec = percent / 100 * duration;
+    if (!state.play?.remuxBaseUrl && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration > 0) {
+      try { video.currentTime = Math.min(video.duration - 0.1, targetSec); } catch { }
+    }
+    event.target.style.setProperty("--progress", percent + "%");
+    $("#playerTime").textContent = formatTime(targetSec) + " / " + formatTime(duration);
+  });
+  seekEl.addEventListener("change", (event) => {
+    clearSeekFlag();
     const video = $("#video");
     const rawDur = Number.isFinite(video.duration) ? video.duration : 0;
     const vDur = state.play?.virtualDuration || 0;
@@ -6840,21 +6898,16 @@ function bindEvents() {
     if (duration <= 0) return;
     const percent = Number(event.target.value) || 0;
     const targetSec = percent / 100 * duration;
-    if (!state.play?.remuxBaseUrl) {
-      video.currentTime = targetSec;
+    if (state.play?.remuxBaseUrl && vDur > 0) {
+      state.play.seekOffset = targetSec;
+      event.target.style.setProperty("--buffered", "0%");
+      showBuffering(true);
+      video.src = state.play.remuxBaseUrl + "?ss=" + targetSec.toFixed(1);
+      video.load();
+      video.play().catch(() => { });
+    } else if (Number.isFinite(video.duration) && video.duration > 0) {
+      try { video.currentTime = Math.min(video.duration - 0.1, targetSec); } catch { }
     }
-    event.target.style.setProperty("--progress", percent + "%");
-    $("#playerTime").textContent = formatTime(targetSec) + " / " + formatTime(duration);
-  });
-  $("#seek").addEventListener("change", (event) => {
-    if (!state.play?.remuxBaseUrl || !(state.play?.virtualDuration > 0)) return;
-    const video = $("#video");
-    const percent = Number(event.target.value) || 0;
-    const targetSec = percent / 100 * state.play.virtualDuration;
-    state.play.seekOffset = targetSec;
-    event.target.style.setProperty("--buffered", "0%");
-    video.src = state.play.remuxBaseUrl + "?ss=" + targetSec.toFixed(1);
-    video.play().catch(() => { });
   });
   $("#volume").addEventListener("input", (event) => {
     const video = $("#video");
@@ -7211,6 +7264,7 @@ window.__meihao = {
   searchSource,
   probeSource,
   resolveJsEpisode,
+  manifestToBlobUrl,
   beginPlayback,
   refreshPlayUi,
   dropJsSandbox,

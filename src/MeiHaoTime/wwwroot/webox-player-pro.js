@@ -132,6 +132,44 @@
     return /\.(mkv|flv|avi|rmvb|wmv|mov)(\?|$)/i.test(url);
   }
 
+  function launchMpvSession(playTargetUrl, startAt, episode, stateLabel = "libmpv · 播放中") {
+    const M = api();
+    mpvActive = true;
+    window.__meihaoMpvClock = { active: true, position: Number(startAt) || 0, duration: 0 };
+    let lastMpvSaveAt = 0;
+    document.body.classList.add("mpv-mode");
+    hostSync("mpv.load", { url: playTargetUrl, headers: episode?.headers || {}, startAt: startAt || 0 });
+    syncMpvBounds();
+    $("#buffering")?.classList.add("hidden");
+    $("#bigPlay")?.classList.add("hidden");
+    $("#playState").textContent = stateLabel;
+    mpvPollId = setInterval(() => {
+      if (!mpvActive) return;
+      const st = hostSync("mpv.state");
+      if (!st?.active) return;
+      const dur = Number(st.duration) || 0;
+      const pos = Number(st.position) || 0;
+      window.__meihaoMpvClock = { active: true, position: pos, duration: dur };
+      const now = Date.now();
+      if (!lastMpvSaveAt || now - lastMpvSaveAt > 5000) {
+        lastMpvSaveAt = now;
+        try { M?.saveHistory?.(); } catch { }
+      }
+      const pct = dur > 0 ? Math.min(100, pos / dur * 100) : 0;
+      const seek = $("#seek");
+      if (seek && !M?.state?.play?.isSeeking) {
+        seek.value = String(pct);
+        seek.style.setProperty("--progress", pct + "%");
+      }
+      if ($("#playerTime") && !M?.state?.play?.isSeeking) {
+        $("#playerTime").textContent = M.formatTime(pos) + " / " + M.formatTime(dur);
+      }
+      if ($("#playToggle")) $("#playToggle").textContent = st.paused ? "▶" : "❚❚";
+      if (st.width && st.height) $("#playState").textContent = `libmpv · ${st.width}×${st.height}`;
+    }, 500);
+    return { handled: true };
+  }
+
   window.__meihaoBeforePlayUrl = function ({ url, startAt, candidate, lineIndex, episodeIndex }) {
     stopMpvSession();
     const status = getMpvStatus(true);
@@ -139,40 +177,19 @@
     const episode = candidate?.lines?.[lineIndex]?.episodes?.[episodeIndex];
     const M = api();
 
+    const forcedRemux = window.__meihaoForceNextRemux;
+    window.__meihaoForceNextRemux = null;
+    if (forcedRemux?.url) {
+      $("#playState").textContent = "FFmpeg 兼容内核";
+      return { url: forcedRemux.url, forceNonHls: true };
+    }
+
     if (mode === "mpv" || (mode === "auto" && status.available && shouldAutoRemux(url, episode))) {
       if (!status.available) {
         M?.notice("当前未配置 libmpv-2.dll，已回退到内置播放内核", false, 2400);
       } else {
         try {
-          mpvActive = true;
-          window.__meihaoMpvClock = { active: true, position: Number(startAt) || 0, duration: 0 };
-          let lastMpvSaveAt = 0;
-          document.body.classList.add("mpv-mode");
-          hostSync("mpv.load", { url, headers: episode?.headers || {}, startAt: startAt || 0 });
-          syncMpvBounds();
-          $("#buffering")?.classList.add("hidden");
-          $("#bigPlay")?.classList.add("hidden");
-          $("#playState").textContent = "libmpv · 播放中";
-          mpvPollId = setInterval(() => {
-            if (!mpvActive) return;
-            const st = hostSync("mpv.state");
-            if (!st?.active) return;
-            const dur = Number(st.duration) || 0;
-            const pos = Number(st.position) || 0;
-            window.__meihaoMpvClock = { active: true, position: pos, duration: dur };
-            const now = Date.now();
-            if (!lastMpvSaveAt || now - lastMpvSaveAt > 5000) {
-              lastMpvSaveAt = now;
-              try { M?.saveHistory?.(); } catch { }
-            }
-            const pct = dur > 0 ? Math.min(100, pos / dur * 100) : 0;
-            const seek = $("#seek");
-            if (seek) { seek.value = String(pct); seek.style.setProperty("--progress", pct + "%"); }
-            if ($("#playerTime")) $("#playerTime").textContent = M.formatTime(pos) + " / " + M.formatTime(dur);
-            if ($("#playToggle")) $("#playToggle").textContent = st.paused ? "▶" : "❚❚";
-            if (st.width && st.height) $("#playState").textContent = `libmpv · ${st.width}×${st.height}`;
-          }, 500);
-          return { handled: true };
+          return launchMpvSession(url, startAt, episode);
         } catch (err) {
           stopMpvSession();
           M?.notice("libmpv 启动失败，已回退：" + (err?.message || err), true, 3000);
@@ -194,6 +211,40 @@
       }
     }
     return null;
+  };
+
+  window.__meihaoTryAutoEngineFallback = function ({ url, startAt, candidate, lineIndex, episodeIndex }) {
+    const M = api();
+    if (!M?.state?.play || getEngineMode() !== "auto") return false;
+    if (M.state.play.autoEngineFallbackTried || mpvActive || M.state.play.remuxBaseUrl) return false;
+    const episode = candidate?.lines?.[lineIndex]?.episodes?.[episodeIndex];
+    const targetUrl = String(url || episode?.rawUrl || episode?.url || "");
+    if (!/^https?:\/\//i.test(targetUrl)) return false;
+
+    M.state.play.autoEngineFallbackTried = true;
+    const status = getMpvStatus(true);
+    const pos = Math.max(0, Number(startAt) || 0);
+
+    if (status.available) {
+      try {
+        launchMpvSession(targetUrl, pos, episode, "libmpv · 自动适配中");
+        M.notice("内置内核播放异常，已自动切换至 MPV 内核", false, 2800);
+        return true;
+      } catch {
+        stopMpvSession();
+      }
+    }
+
+    if (status.ffmpegAvailable && !episode?.isCenc) {
+      try {
+        const reg = hostSync("media.registerRemux", { url: targetUrl, headers: episode?.headers || {} });
+        window.__meihaoForceNextRemux = { url: reg.url, sourceUrl: targetUrl };
+        M.notice("内置内核播放异常，已自动切换至 FFmpeg 兼容内核", false, 2800);
+        M.playUrl(targetUrl, pos, candidate, lineIndex, episodeIndex);
+        return true;
+      } catch { }
+    }
+    return false;
   };
 
   function wirePlayerEngineAndControls() {
@@ -486,7 +537,11 @@
       bubble.className = "seek-preview-bubble hidden";
       $("#playerControls")?.appendChild(bubble);
       seek.addEventListener("mousemove", (e) => {
-        const dur = mpvActive ? (hostSync("mpv.state")?.duration || 0) : (Number.isFinite(video.duration) ? video.duration : 0);
+        const rawDur = Number.isFinite(video.duration) ? video.duration : 0;
+        const vDur = api()?.state?.play?.virtualDuration || 0;
+        const dur = mpvActive
+          ? (hostSync("mpv.state")?.duration || 0)
+          : ((vDur > 0 && (rawDur <= 0 || rawDur < vDur - 2)) ? vDur : rawDur);
         if (dur <= 0) { bubble.classList.add("hidden"); return; }
         const rect = seek.getBoundingClientRect();
         const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
