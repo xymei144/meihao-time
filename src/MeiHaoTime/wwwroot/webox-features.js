@@ -807,7 +807,16 @@
         details.appendChild(body);
         listEl.appendChild(details);
       });
-      requestAnimationFrame(() => listEl.querySelector(".epg-row.live-now")?.scrollIntoView({ block: "center" }));
+      requestAnimationFrame(() => listEl.querySelector(".epg-row.live-now")?.scrollIntoView({ block: "center", behavior: "instant" }));
+      const epgTab = $("#asideTabEpg");
+      if (epgTab && !epgTab.dataset.epgScrollBound) {
+        epgTab.dataset.epgScrollBound = "1";
+        epgTab.addEventListener("change", () => {
+          if (epgTab.checked) {
+            requestAnimationFrame(() => $("#epgList .epg-row.live-now")?.scrollIntoView({ block: "center", behavior: "instant" }));
+          }
+        });
+      }
     } catch {
       listEl.innerHTML = `<div class="aside-empty"><b>节目单加载失败</b>请稍后再试</div>`;
     }
