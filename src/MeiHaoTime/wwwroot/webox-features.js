@@ -571,13 +571,41 @@
   async function loadLiveEpg(candidate, lineIndex, episodeIndex) {
     const panel = $("#liveEpgBox");
     const tabLabel = $('label[for="asideTabEpg"]');
-    const isLive = !!(candidate?.detail?._isLive || api()?.state?.detail?.item?.isLive);
+    const source = candidate?.source;
+    const item = api()?.state?.detail?.item || {};
+
+    if (source && api()?.isJsSource?.(source) && typeof source.meta?.liveProgrammes !== "boolean" && typeof api()?.jsMetadata === "function") {
+      try {
+        const meta = await api().jsMetadata(source);
+        source.meta = {
+          ...(source.meta || {}),
+          id: String(meta.id || source.meta?.id || ""),
+          title: String(meta.title || source.name || ""),
+          version: String(meta.version || source.meta?.version || ""),
+          icon: String(meta.icon || source.meta?.icon || ""),
+          sourceCategory: String(meta.sourceCategory || source.manifest?.category || source.meta?.sourceCategory || ""),
+          liveGuideUrl: String(meta.liveGuideUrl || ""),
+          liveCatchupDays: Number(meta.liveCatchupDays || 0),
+          liveProgrammes: !!meta.liveProgrammes
+        };
+        if (source.manifest && source.meta.sourceCategory && !source.manifest.category) {
+          source.manifest.category = source.meta.sourceCategory;
+        }
+        api().saveSources?.();
+      } catch { }
+    }
+
+    const isLive = !!(
+      candidate?.detail?._isLive
+      || item.isLive
+      || source?.kind === "live"
+      || source?.meta?.sourceCategory === "live"
+      || source?.manifest?.category === "live"
+    );
     if (tabLabel) tabLabel.classList.toggle("hidden", !isLive);
     if (!panel) return;
     if (!isLive) { panel.innerHTML = ""; return; }
 
-    const source = candidate.source;
-    const item = api()?.state?.detail?.item || {};
     const ep = candidate?.lines?.[lineIndex]?.episodes?.[episodeIndex];
     const catchupDays = Number(candidate?.detail?._catchupDays || item.catchupDays || source?.meta?.liveCatchupDays || 0);
 

@@ -153,7 +153,16 @@ function loadSources() {
         playlist: typeof s.playlist === "string" ? s.playlist : "",
         enc: typeof s.enc === "string" ? s.enc : "",
         meta: s.meta && typeof s.meta === "object"
-          ? { id: String(s.meta.id || ""), title: String(s.meta.title || ""), version: String(s.meta.version || ""), icon: String(s.meta.icon || "") }
+          ? {
+              id: String(s.meta.id || ""),
+              title: String(s.meta.title || ""),
+              version: String(s.meta.version || ""),
+              icon: String(s.meta.icon || ""),
+              sourceCategory: String(s.meta.sourceCategory || ""),
+              liveGuideUrl: String(s.meta.liveGuideUrl || ""),
+              liveCatchupDays: Number(s.meta.liveCatchupDays || 0),
+              liveProgrammes: typeof s.meta.liveProgrammes === "boolean" ? s.meta.liveProgrammes : undefined
+            }
           : null,
         manifest: s.manifest && typeof s.manifest === "object"
           ? {
@@ -161,6 +170,7 @@ function loadSources() {
               name: String(s.manifest.name || ""),
               version: String(s.manifest.version || ""),
               api: String(s.manifest.api || ""),
+              category: String(s.manifest.category || ""),
               requires: Array.isArray(s.manifest.requires) ? s.manifest.requires.map(String) : []
             }
           : null,
@@ -1670,6 +1680,26 @@ function applyPosterBackdrop(el, item) {
   tryNext();
 }
 
+function isHistoryRecordLive(record) {
+  if (!record) return false;
+  if (record.isLive) return true;
+  if (record.typeName === "直播") return true;
+  if (/(?:^|\|)live(?:\||$)/i.test(String(record.key || ""))) return true;
+  const src = typeof findSource === "function" && record.sourceId ? findSource(record.sourceId) : null;
+  if (src && (src.kind === "live" || src.meta?.sourceCategory === "live" || src.manifest?.category === "live")) return true;
+  const title = String(record.title || "").trim();
+  if (/^(?:CCTV|CGTN)\b/i.test(title) || /卫视$/.test(title)) return true;
+  return false;
+}
+
+function historyProgressPercent(record) {
+  const pos = Number(record?.position) || 0;
+  const dur = Number(record?.duration) || 0;
+  if (pos <= 0 || dur <= 0) return 0;
+  const pct = Math.min(100, Math.round((pos / dur) * 100));
+  return pct === 0 ? 1 : pct;
+}
+
 function itemFromHistory(record) {
   return {
     key: record.key,
@@ -1678,6 +1708,9 @@ function itemFromHistory(record) {
     poster: record.poster || "",
     rating: "",
     typeName: record.typeName || "",
+    isLive: isHistoryRecordLive(record),
+    epgName: record.epgName || "",
+    catchupDays: Number(record.catchupDays || 0),
     overview: "",
     remarks: "",
     variants: record.variants || (record.sourceId ? [{ sourceId: record.sourceId, sourceName: record.sourceName, vodId: record.vodId }] : [])
@@ -2501,11 +2534,12 @@ function renderContinueWatching() {
   const seenLogic = new Set();
   const records = showHome
     ? readHistory().slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).filter((record) => {
+        if (isHistoryRecordLive(record)) return false;
         const key = historyLogicKey(record);
         if (seenLogic.has(key)) return false;
         seenLogic.add(key);
         return true;
-      }).slice(0, 10).map((record) => ({ ...record, progress: record.duration > 0 ? Math.min(100, record.position / record.duration * 100) : 0 }))
+      }).slice(0, 10).map((record) => ({ ...record, progress: historyProgressPercent(record) }))
     : [];
   row.innerHTML = "";
   section.classList.toggle("hidden", !showHome || records.length === 0);
@@ -2513,13 +2547,11 @@ function renderContinueWatching() {
   for (const record of records) {
     const item = itemFromHistory(record);
     const el = cardElement(item, true, () => openDetail(item, record));
-    const progress = record.duration > 0 ? Math.min(100, record.position / record.duration * 100) : 0;
-    if (progress > 0) {
-      const bar = document.createElement("div");
-      bar.className = "progress-line";
-      bar.innerHTML = `<span style="width:${progress}%"></span>`;
-      el.appendChild(bar);
-    }
+    const progress = historyProgressPercent(record);
+    const bar = document.createElement("div");
+    bar.className = "progress-line";
+    bar.innerHTML = `<span style="width:${progress}%"></span>`;
+    el.appendChild(bar);
     row.appendChild(el);
   }
   setupRowArrows(row);
@@ -2563,9 +2595,15 @@ function ensureHistoryPopover() {
     }).slice(0, 6);
     const head = `<div class="history-popover-head"><span>最近观看</span><button type="button" class="text-button" id="popAllHistoryBtn">全部记录 ›</button></div>`;
     const body = records.length ? records.map((record, idx) => {
-      const progress = record.duration > 0 ? Math.min(100, Math.round(record.position / record.duration * 100)) : 0;
+      const live = isHistoryRecordLive(record);
+      const progress = live ? 0 : historyProgressPercent(record);
       const posterHtml = record.poster ? `<img src="${escapeHtml(record.poster)}" alt="" loading="lazy">` : `<img alt="" style="opacity:.25">`;
-      return `<button type="button" class="history-popover-item" data-hidx="${idx}">${posterHtml}<span class="history-popover-text"><b>${escapeHtml(record.title || "未命名")}</b><span>${progress}%${record.episodeName ? " · " + escapeHtml(record.episodeName) : ""}</span></span></button>`;
+      const epName = String(record.episodeName || "").trim();
+      const showEp = epName && !/^(播放|正片|HD|高清|HD中字|1080P|720P|4K|蓝光|标清|抢先版|TC|TS)$/i.test(epName);
+      const metaText = live
+        ? "直播"
+        : `已看 ${progress}%${showEp ? " · " + escapeHtml(epName) : ""}`;
+      return `<button type="button" class="history-popover-item" data-hidx="${idx}">${posterHtml}<span class="history-popover-text"><b>${escapeHtml(record.title || "未命名")}</b><span>${metaText}</span></span></button>`;
     }).join("") : '<div class="history-popover-empty">还没有观看记录</div>';
     pop.innerHTML = head + body;
     $("#popAllHistoryBtn", pop)?.addEventListener("click", (e) => {
@@ -3979,12 +4017,38 @@ function historyLogicKey(record) {
   return year ? title + "|" + year : title;
 }
 
+function currentPlaybackClock() {
+  if (document.body.classList.contains("mpv-mode") && window.__meihaoMpvClock?.active) {
+    return {
+      position: Number(window.__meihaoMpvClock.position) || 0,
+      duration: Number(window.__meihaoMpvClock.duration) || 0
+    };
+  }
+  const video = $("#video");
+  const offset = state.play?.seekOffset || 0;
+  const rawCur = Number.isFinite(video?.currentTime) ? video.currentTime : 0;
+  const rawDur = Number.isFinite(video?.duration) ? video.duration : 0;
+  const vDur = state.play?.virtualDuration || 0;
+  const duration = (vDur > 0 && (rawDur <= 0 || rawDur < vDur - 2)) ? vDur : rawDur;
+  return {
+    position: Math.max(0, offset + rawCur),
+    duration: Math.max(0, duration)
+  };
+}
+
 function historyRecord() {
   if (!state.play || !state.detail) return null;
   const candidate = state.detail.candidates[state.detail.candidateIndex];
   if (!candidate) return null;
   const item = state.detail.item;
-  const video = $("#video");
+  const isLive = !!(
+    item.isLive
+    || candidate.detail?._isLive
+    || candidate.source?.kind === "live"
+    || candidate.source?.meta?.sourceCategory === "live"
+    || candidate.source?.manifest?.category === "live"
+  );
+  const clock = isLive ? { position: 0, duration: 0 } : currentPlaybackClock();
   const candidates = (state.detail.candidates || []).map((entry) => ({
     sourceId: entry.source.id,
     sourceName: entry.source.name,
@@ -3997,6 +4061,9 @@ function historyRecord() {
     year: item.year,
     poster: item.poster,
     typeName: item.typeName,
+    isLive,
+    epgName: item.epgName || candidate.detail?._epgName || "",
+    catchupDays: Number(item.catchupDays || candidate.detail?._catchupDays || 0),
     variants: item.variants,
     sourceId: candidate.source.id,
     sourceName: candidate.source.name,
@@ -4006,8 +4073,8 @@ function historyRecord() {
     lineIndex: state.play.lineIndex,
     episodeIndex: state.play.episodeIndex,
     episodeName: candidate.lines[state.play.lineIndex]?.episodes[state.play.episodeIndex]?.name || "",
-    position: Number(video.currentTime) || 0,
-    duration: Number(video.duration) || 0,
+    position: clock.position,
+    duration: clock.duration,
     updatedAt: Date.now()
   };
 }
@@ -4015,7 +4082,15 @@ function historyRecord() {
 function saveHistory() {
   const record = historyRecord();
   if (!record || !Number.isFinite(record.position)) return;
-  const items = readHistory().filter((entry) => historyLogicKey(entry) !== historyLogicKey(record));
+  const all = readHistory();
+  const logicKey = historyLogicKey(record);
+  const prev = all.find((entry) => historyLogicKey(entry) === logicKey);
+  if (!record.isLive && record.position <= 0 && prev && !isHistoryRecordLive(prev)
+    && Number(prev.episodeIndex) === Number(record.episodeIndex) && Number(prev.position) > 0) {
+    record.position = Number(prev.position) || 0;
+    record.duration = Number(prev.duration) || record.duration;
+  }
+  const items = all.filter((entry) => historyLogicKey(entry) !== logicKey);
   items.unshift(record);
   writeJson(STORE.history, items.slice(0, MAX_HISTORY));
 }
@@ -4155,14 +4230,30 @@ function renderHistory() {
     return;
   }
   for (const record of items) {
+    const live = isHistoryRecordLive(record);
     const item = itemFromHistory(record);
     const el = cardElement(item, false, () => openDetail(item, record));
     if (state.batchMode) decorateBatchCard(el, batchKeyForRecord(record), item, renderHistory);
-    const progress = record.duration > 0 ? Math.min(100, record.position / record.duration * 100) : 0;
-    if (progress > 0) {
+    const subEl = $(".item-sub", el);
+    if (live) {
+      if (subEl) {
+        const label = record.typeName && record.typeName !== "直播" ? `${record.typeName} · 直播频道` : "直播频道";
+        subEl.textContent = label;
+      }
+    } else {
+      const progress = historyProgressPercent(record);
+      const epName = String(record.episodeName || "").trim();
+      const showEp = epName && !/^(播放|正片|HD|高清|HD中字|1080P|720P|4K|蓝光|标清|抢先版|TC|TS)$/i.test(epName);
+      if (subEl) {
+        const prefix = showEp ? epName : (record.year || "");
+        const progText = record.position > 0 && record.duration > 0
+          ? `已看 ${progress}% · ${formatTime(record.position)}`
+          : (record.position > 0 ? `已看 ${formatTime(record.position)}` : "已看 0%");
+        subEl.textContent = [prefix, progText].filter(Boolean).join(" · ");
+      }
       const bar = document.createElement("div");
-      bar.style.cssText = `height:2px;background:rgba(255,255,255,.16);margin-top:7px;border-radius:2px;overflow:hidden`;
-      bar.innerHTML = `<span style="display:block;width:${progress}%;height:100%;background:var(--berry)"></span>`;
+      bar.className = "progress-line";
+      bar.innerHTML = `<span style="width:${progress}%"></span>`;
       el.appendChild(bar);
     }
     grid.appendChild(el);
@@ -5042,6 +5133,7 @@ async function beginPlayback(lineIndex, episodeIndex, startAt = 0) {
   const episode = line?.episodes[episodeIndex];
   if (!episode) { notice("这一集没有播放地址", true); return; }
   state.play = { lineIndex, episodeIndex, startAt, failoverCount: 0, virtualDuration: episode.catchupDuration || 0, seekOffset: 0 };
+  saveHistory();
   $("#detail").classList.add("hidden");
   document.body.classList.add("player-mode");
   $("#player").classList.remove("hidden");
@@ -7102,13 +7194,16 @@ window.__meihao = {
   closePlayer,
   notice,
   jsCall,
+  jsMetadata,
   jsList,
   jsShell,
   isJsSource,
+  saveSources,
   enabledSources,
   findSource,
   formatTime,
   readHistory,
+  saveHistory,
   renderHistory,
   renderFavorites,
   toggleFavorite,

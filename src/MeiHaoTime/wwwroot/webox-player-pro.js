@@ -111,6 +111,7 @@
 
   function stopMpvSession() {
     if (mpvPollId) { clearInterval(mpvPollId); mpvPollId = 0; }
+    window.__meihaoMpvClock = { active: false, position: 0, duration: 0 };
     if (mpvActive) {
       mpvActive = false;
       try { hostSync("mpv.hide"); } catch { }
@@ -144,6 +145,8 @@
       } else {
         try {
           mpvActive = true;
+          window.__meihaoMpvClock = { active: true, position: Number(startAt) || 0, duration: 0 };
+          let lastMpvSaveAt = 0;
           document.body.classList.add("mpv-mode");
           hostSync("mpv.load", { url, headers: episode?.headers || {}, startAt: startAt || 0 });
           syncMpvBounds();
@@ -156,6 +159,12 @@
             if (!st?.active) return;
             const dur = Number(st.duration) || 0;
             const pos = Number(st.position) || 0;
+            window.__meihaoMpvClock = { active: true, position: pos, duration: dur };
+            const now = Date.now();
+            if (!lastMpvSaveAt || now - lastMpvSaveAt > 5000) {
+              lastMpvSaveAt = now;
+              try { M?.saveHistory?.(); } catch { }
+            }
             const pct = dur > 0 ? Math.min(100, pos / dur * 100) : 0;
             const seek = $("#seek");
             if (seek) { seek.value = String(pct); seek.style.setProperty("--progress", pct + "%"); }
