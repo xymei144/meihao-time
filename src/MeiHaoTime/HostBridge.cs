@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -56,6 +58,12 @@ public sealed class HostBridge : IDisposable
     private readonly CookieContainer _cookies = new();
     private bool _proxyEnabled;
     private string _proxyUrl = "";
+    private string _proxyMode = "smart";
+    private readonly ConcurrentDictionary<string, long> _smartProxyHosts = new(StringComparer.OrdinalIgnoreCase);
+    private long _customProxyBypassUntilTicks;
+    private const long SmartProxyHostTtlSeconds = 7L * 24 * 3600;
+    private const int MaxSmartProxyHosts = 300;
+    private readonly object _proxyFileLock = new();
     private readonly string _dataDir;
     private readonly string _proxyConfigPath;
     private readonly object _storeLock = new();
@@ -129,6 +137,7 @@ public sealed class HostBridge : IDisposable
             "browser" => await _browserSessions.RunAsync(p, ForegroundCheck),
             "browser.openLogin" => await _browserSessions.OpenInteractiveLoginAsync(p),
             "media.probe" => await _mediaProxy.ProbeMediaAsync(p),
+            "proxy.test" => await TestProxyAsync(GetString(p, "url") ?? _proxyUrl),
             "app.checkUpdate" => await UpdateService.CheckUpdateAsync(
                 _proxyEnabled ? _proxyHttp : _systemHttp,
                 GetString(p, "source"),
@@ -177,9 +186,13 @@ public sealed class HostBridge : IDisposable
                     cencDash = false
                 };
             case "proxy.status":
-                return new { enabled = _proxyEnabled, url = _proxyUrl };
+                return BuildProxyStatus();
             case "proxy.configure":
-                return ConfigureProxy(GetBool(p, "enabled", false), GetString(p, "url") ?? string.Empty);
+                return ConfigureProxy(GetBool(p, "enabled", false), GetString(p, "url") ?? string.Empty, GetString(p, "mode"));
+            case "proxy.clearSmartHosts":
+                _smartProxyHosts.Clear();
+                SaveProxyConfigSafe();
+                return BuildProxyStatus();
             case "native.cancelled":
                 return false;
             case "app.log":
@@ -466,38 +479,118 @@ public sealed class HostBridge : IDisposable
             if (!File.Exists(_proxyConfigPath)) return;
             var node = JsonNode.Parse(File.ReadAllText(_proxyConfigPath)) as JsonObject;
             var enabled = node?["enabled"]?.GetValue<bool>() ?? false;
-            var url = node?["url"]?.GetValue<string>() ?? string.Empty;
-            if (enabled && !string.IsNullOrWhiteSpace(url))
+            var url = node?["url"]?.GetValue<string>()?.Trim() ?? string.Empty;
+            var mode = NormalizeProxyMode(node?["mode"]?.GetValue<string>());
+            _proxyMode = mode;
+
+            if (node?["smartHosts"] is JsonObject hostsObj)
+            {
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                foreach (var kv in hostsObj)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                    var ts = kv.Value?.GetValue<long?>() ?? 0L;
+                    if (ts > 0 && now - ts < SmartProxyHostTtlSeconds)
+                    {
+                        _smartProxyHosts[kv.Key] = ts;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(url))
             {
                 var proxy = BuildProxy(url);
                 _proxyHttp = CreateHttpClient(proxy);
                 _noRedirectProxyHttp = CreateHttpClient(proxy, false, false);
-                _proxyEnabled = true;
                 _proxyUrl = url;
+                _proxyEnabled = enabled;
             }
         }
         catch { }
     }
 
-    private static IWebProxy BuildProxy(string url)
+    private static string NormalizeProxyMode(string? mode) => (mode ?? "smart").Trim().ToLowerInvariant() switch
     {
+        "all" => "all",
+        "manual" => "manual",
+        _ => "smart"
+    };
+
+    private static (IWebProxy proxy, Uri normalizedUri) BuildProxyWithUri(string url)
+    {
+        var raw = (url ?? string.Empty).Trim();
+        if (raw.StartsWith("socks5h://", StringComparison.OrdinalIgnoreCase))
+            raw = "socks5://" + raw["socks5h://".Length..];
         Uri uri;
-        try { uri = new Uri(url, UriKind.Absolute); }
-        catch { throw new ArgumentException("代理地址格式无效"); }
-        if (uri.Scheme is not ("http" or "https"))
+        try { uri = new Uri(raw, UriKind.Absolute); }
+        catch { throw new ArgumentException("代理地址格式无效，请填写如 http://127.0.0.1:10808"); }
+        if (uri.Scheme is not ("http" or "https" or "socks5"))
         {
-            if (uri.Scheme.StartsWith("socks", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("当前版本仅支持 HTTP 代理");
-            throw new ArgumentException("代理地址格式无效");
+            throw new ArgumentException("仅支持 http://、https:// 或 socks5:// 代理");
         }
-        return new WebProxy(uri) { BypassProxyOnLocal = true };
+        if (uri.Port <= 0)
+            throw new ArgumentException("代理地址需包含端口号，如 http://127.0.0.1:10808");
+        return (new WebProxy(uri) { BypassProxyOnLocal = true }, uri);
     }
 
-    private object ConfigureProxy(bool enabled, string url)
+    private static IWebProxy BuildProxy(string url) => BuildProxyWithUri(url).proxy;
+
+    private object BuildProxyStatus()
     {
-        if (enabled)
+        var hosts = PruneExpiredSmartHosts();
+        return new
         {
-            var proxy = BuildProxy(url);
+            enabled = _proxyEnabled,
+            url = _proxyUrl,
+            mode = _proxyMode,
+            smartHostCount = hosts.Count,
+            smartHosts = hosts.OrderByDescending(kv => kv.Value).Take(20).Select(kv => kv.Key).ToArray()
+        };
+    }
+
+    private Dictionary<string, long> PruneExpiredSmartHosts()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var active = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in _smartProxyHosts)
+        {
+            if (now - kv.Value < SmartProxyHostTtlSeconds) active[kv.Key] = kv.Value;
+            else _smartProxyHosts.TryRemove(kv.Key, out _);
+        }
+        return active;
+    }
+
+    private void SaveProxyConfigSafe()
+    {
+        try
+        {
+            var snapshot = PruneExpiredSmartHosts();
+            var obj = new JsonObject
+            {
+                ["enabled"] = _proxyEnabled,
+                ["url"] = _proxyUrl,
+                ["mode"] = _proxyMode
+            };
+            var hostsNode = new JsonObject();
+            foreach (var kv in snapshot) hostsNode[kv.Key] = kv.Value;
+            obj["smartHosts"] = hostsNode;
+            lock (_proxyFileLock)
+            {
+                File.WriteAllText(_proxyConfigPath, obj.ToJsonString(JsonOptions));
+            }
+        }
+        catch { }
+    }
+
+    private object ConfigureProxy(bool enabled, string url, string? mode = null)
+    {
+        var trimmed = (url ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(mode)) _proxyMode = NormalizeProxyMode(mode);
+        Interlocked.Exchange(ref _customProxyBypassUntilTicks, 0);
+
+        if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            var proxy = BuildProxy(trimmed);
             var next = CreateHttpClient(proxy);
             var nextNoRedirect = CreateHttpClient(proxy, false, false);
             var old = _proxyHttp;
@@ -506,20 +599,84 @@ public sealed class HostBridge : IDisposable
             _noRedirectProxyHttp = nextNoRedirect;
             if (!ReferenceEquals(old, _systemHttp) && !ReferenceEquals(old, _directHttp)) old.Dispose();
             if (!ReferenceEquals(oldNoRedirect, _noRedirectSystemHttp) && !ReferenceEquals(oldNoRedirect, _noRedirectDirectHttp)) oldNoRedirect.Dispose();
-            _proxyEnabled = true;
-            _proxyUrl = url;
+            _proxyUrl = trimmed;
+            _proxyEnabled = enabled;
         }
         else
         {
+            if (enabled) throw new ArgumentException("请先填写本地代理地址，如 http://127.0.0.1:10808");
             _proxyEnabled = false;
+            _proxyUrl = "";
         }
+        SaveProxyConfigSafe();
+        return BuildProxyStatus();
+    }
+
+    private bool IsCustomProxyCoolingDown() =>
+        Environment.TickCount64 < Interlocked.Read(ref _customProxyBypassUntilTicks);
+
+    private bool IsSmartProxyActive() =>
+        _proxyEnabled
+        && _proxyMode == "smart"
+        && !string.IsNullOrWhiteSpace(_proxyUrl)
+        && !IsCustomProxyCoolingDown();
+
+    private bool IsLearnedProxyHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        if (!_smartProxyHosts.TryGetValue(host, out var ts)) return false;
+        if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - ts >= SmartProxyHostTtlSeconds)
+        {
+            _smartProxyHosts.TryRemove(host, out _);
+            return false;
+        }
+        return true;
+    }
+
+    private void LearnProxyHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return;
+        if (IPAddress.TryParse(host, out var ip) && IPAddress.IsLoopback(ip)) return;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var isNew = !_smartProxyHosts.ContainsKey(host);
+        if (isNew && _smartProxyHosts.Count >= MaxSmartProxyHosts)
+        {
+            var oldest = _smartProxyHosts.OrderBy(kv => kv.Value).FirstOrDefault().Key;
+            if (!string.IsNullOrEmpty(oldest)) _smartProxyHosts.TryRemove(oldest, out _);
+        }
+        _smartProxyHosts[host] = now;
+        if (isNew) Log("smart proxy learned: " + host);
+        SaveProxyConfigSafe();
+    }
+
+    private static bool IsDirectNetworkBlockedError(Exception ex, bool timedOut)
+    {
+        if (timedOut) return true;
+        for (Exception? cur = ex; cur != null; cur = cur.InnerException)
+        {
+            if (cur is HttpRequestException or IOException or SocketException or AuthenticationException or TaskCanceledException)
+                return true;
+        }
+        return false;
+    }
+
+    private async Task<object> TestProxyAsync(string rawUrl)
+    {
+        var (_, uri) = BuildProxyWithUri(rawUrl);
+        var sw = Stopwatch.StartNew();
         try
         {
-            File.WriteAllText(_proxyConfigPath,
-                JsonSerializer.Serialize(new { enabled = _proxyEnabled, url = _proxyUrl }, JsonOptions));
+            using var tcp = new TcpClient();
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(2500));
+            await tcp.ConnectAsync(uri.Host, uri.Port, cts.Token);
+            sw.Stop();
+            return new { ok = true, ms = (int)sw.ElapsedMilliseconds, message = $"代理端口连通正常（{uri.Host}:{uri.Port} · {(int)sw.ElapsedMilliseconds}ms）" };
         }
-        catch { }
-        return new { enabled = _proxyEnabled, url = _proxyUrl };
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return new { ok = false, ms = (int)sw.ElapsedMilliseconds, message = $"无法连接到代理端口 {uri.Host}:{uri.Port}：{ex.Message}" };
+        }
     }
 
     private static bool IsLocalHost(Uri uri) =>
@@ -546,20 +703,36 @@ public sealed class HostBridge : IDisposable
         return false;
     }
 
-    private HttpClient SelectHttp(Uri uri, JsonObject p, bool forceDirect = false)
+    private HttpClient SelectHttp(Uri uri, JsonObject p, bool forceDirect = false, bool forceProxy = false)
     {
         var allowRedirects = GetBool(p, "allow_redirects", true);
         if (forceDirect || IsLocalHost(uri)) return allowRedirects ? _directHttp : _noRedirectDirectHttp;
-        var mode = GetString(p, "proxy") ?? "global";
-        if (mode == "direct") return allowRedirects ? _directHttp : _noRedirectDirectHttp;
-        if (mode == "proxy")
+        if (forceProxy)
         {
             if (!_proxyEnabled) throw new InvalidOperationException("代理未启用");
             return allowRedirects ? _proxyHttp : _noRedirectProxyHttp;
         }
-        return _proxyEnabled
+        var mode = GetString(p, "proxy") ?? "global";
+        if (mode == "direct") return allowRedirects ? _directHttp : _noRedirectDirectHttp;
+        if (mode == "proxy")
+        {
+            if (_proxyEnabled) return allowRedirects ? _proxyHttp : _noRedirectProxyHttp;
+            if (!_winProxy.IsBypassed(uri)) return allowRedirects ? _systemHttp : _noRedirectSystemHttp;
+            throw new InvalidOperationException("请先在「设置 → 网络与存储」开启本地代理");
+        }
+        if (!_proxyEnabled)
+            return allowRedirects ? _systemHttp : _noRedirectSystemHttp;
+        if (_proxyMode == "manual")
+            return allowRedirects ? _directHttp : _noRedirectDirectHttp;
+        if (_proxyMode == "smart")
+        {
+            return (IsLearnedProxyHost(uri.Host) && IsSmartProxyActive())
+                ? (allowRedirects ? _proxyHttp : _noRedirectProxyHttp)
+                : (allowRedirects ? _directHttp : _noRedirectDirectHttp);
+        }
+        return !IsCustomProxyCoolingDown()
             ? (allowRedirects ? _proxyHttp : _noRedirectProxyHttp)
-            : (allowRedirects ? _systemHttp : _noRedirectSystemHttp);
+            : (allowRedirects ? _directHttp : _noRedirectDirectHttp);
     }
 
     private async Task<object?> HandleRequestAsync(JsonObject p)
@@ -632,26 +805,58 @@ public sealed class HostBridge : IDisposable
         var idempotent = method == HttpMethod.Get || method == HttpMethod.Head;
         var mode = GetString(p, "proxy") ?? "global";
         var forceDirect = IsLocalHost(uri) || mode == "direct";
+        var forceProxy = false;
         var allowProxyFallback = !forceDirect && mode != "proxy";
+        var smartEligible = mode == "global" && IsSmartProxyActive() && !IsLocalHost(uri);
+        var usedProxy = mode == "proxy" || (mode == "global" && _proxyEnabled && !IsCustomProxyCoolingDown() && (_proxyMode == "all" || (_proxyMode == "smart" && IsLearnedProxyHost(uri.Host))));
         var retriedTransient = false;
         var retriedDirect = false;
+        var retriedSmartProxy = false;
         HttpResponseMessage? response = null;
         while (true)
         {
+            var probeDirect = smartEligible && !forceProxy && !forceDirect && !usedProxy && idempotent && !retriedSmartProxy;
+            var attemptSec = probeDirect ? Math.Min(effectiveTimeout, 7d) : effectiveTimeout;
             using var queueCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             await _httpGate.WaitAsync(queueCts.Token);
-            using var attemptCts = new CancellationTokenSource(TimeSpan.FromSeconds(effectiveTimeout + 2d));
+            using var attemptCts = new CancellationTokenSource(TimeSpan.FromSeconds(attemptSec + 2d));
             try
             {
-                var attemptRequest = BuildRequestMessage(method, uri, p);
-                response = await SelectHttp(uri, p, forceDirect).SendAsync(attemptRequest, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
+                using var attemptRequest = BuildRequestMessage(method, uri, p);
+                response = await SelectHttp(uri, p, forceDirect, forceProxy).SendAsync(attemptRequest, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
+                if (retriedSmartProxy && !forceDirect) LearnProxyHost(uri.Host);
             }
-            catch (Exception ex) when (allowProxyFallback && !retriedDirect && IsProxyRefusedError(ex))
+            catch (Exception ex) when (usedProxy && allowProxyFallback && !retriedDirect && !retriedSmartProxy && IsProxyRefusedError(ex))
+            {
+                retriedDirect = true;
+                forceProxy = false;
+                forceDirect = true;
+                usedProxy = false;
+                Interlocked.Exchange(ref _customProxyBypassUntilTicks, Environment.TickCount64 + 12000L);
+                _winProxy.MarkProxyUnreachable(TimeSpan.FromSeconds(12));
+                Log("proxy refused, retrying direct: " + uri.Host);
+                continue;
+            }
+            catch (Exception ex) when (retriedSmartProxy && IsProxyRefusedError(ex))
+            {
+                Interlocked.Exchange(ref _customProxyBypassUntilTicks, Environment.TickCount64 + 12000L);
+                Log("smart proxy port unreachable: " + uri.Host);
+                throw;
+            }
+            catch (Exception ex) when (smartEligible && !usedProxy && !retriedSmartProxy && !forceDirect && IsDirectNetworkBlockedError(ex, attemptCts.IsCancellationRequested))
+            {
+                retriedSmartProxy = true;
+                forceProxy = true;
+                usedProxy = true;
+                Log("smart direct blocked, trying proxy: " + uri.Host);
+                continue;
+            }
+            catch (Exception ex) when (allowProxyFallback && !usedProxy && !retriedDirect && IsProxyRefusedError(ex))
             {
                 retriedDirect = true;
                 forceDirect = true;
                 _winProxy.MarkProxyUnreachable(TimeSpan.FromSeconds(12));
-                Log("proxy refused, retrying direct: " + uri.Host);
+                Log("system proxy refused, retrying direct: " + uri.Host);
                 continue;
             }
             catch (Exception ex) when (!retriedTransient && idempotent && (ex is HttpRequestException || ex is IOException))
@@ -1473,23 +1678,36 @@ public sealed class HostBridge : IDisposable
     {
         var url = GetString(p, "url") ?? throw new ArgumentException("url required");
         var uri = new Uri(url, UriKind.Absolute);
+        var mode = GetString(p, "proxy") ?? "global";
+        var smartEligible = mode == "global" && IsSmartProxyActive() && !IsLocalHost(uri);
+        var learned = smartEligible && IsLearnedProxyHost(uri.Host);
         using var queueCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         await _imageGate.WaitAsync(queueCts.Token);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(smartEligible && !learned ? 7 : 20));
         HttpResponseMessage response;
         try
         {
-            var req = BuildRequestMessage(HttpMethod.Get, uri, p);
+            using var req = BuildRequestMessage(HttpMethod.Get, uri, p);
             try
             {
                 response = await SelectHttp(uri, p).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             }
-            catch (Exception ex) when (!IsLocalHost(uri) && (GetString(p, "proxy") ?? "global") != "proxy" && IsProxyRefusedError(ex))
+            catch (Exception ex) when (smartEligible && !learned && IsDirectNetworkBlockedError(ex, cts.IsCancellationRequested))
             {
+                Log("image smart direct blocked, trying proxy: " + uri.Host);
+                using var proxyCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var proxyReq = BuildRequestMessage(HttpMethod.Get, uri, p);
+                response = await SelectHttp(uri, p, false, true).SendAsync(proxyReq, HttpCompletionOption.ResponseHeadersRead, proxyCts.Token);
+                LearnProxyHost(uri.Host);
+            }
+            catch (Exception ex) when (!IsLocalHost(uri) && mode != "proxy" && IsProxyRefusedError(ex))
+            {
+                Interlocked.Exchange(ref _customProxyBypassUntilTicks, Environment.TickCount64 + 12000L);
                 _winProxy.MarkProxyUnreachable(TimeSpan.FromSeconds(12));
                 Log("image proxy refused, retrying direct: " + uri.Host);
+                using var directCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 using var directReq = BuildRequestMessage(HttpMethod.Get, uri, p);
-                response = await SelectHttp(uri, p, true).SendAsync(directReq, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                response = await SelectHttp(uri, p, true, false).SendAsync(directReq, HttpCompletionOption.ResponseHeadersRead, directCts.Token);
             }
         }
         finally

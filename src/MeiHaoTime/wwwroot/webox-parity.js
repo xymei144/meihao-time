@@ -415,8 +415,8 @@
     const isSecond = document.body.dataset.space === "second";
     const targetSpace = isSecond ? "primary" : "second";
     const targetSpaceName = isSecond ? "主空间" : "私密空间";
-    const proxyLabel = source.useProxy === true ? "切换代理（当前：强制代理）"
-      : source.useProxy === false ? "切换代理（当前：直连）" : "切换代理（当前：跟随全局）";
+    const proxyLabel = source.useProxy === true ? "切换代理（当前：强制走代理）"
+      : source.useProxy === false ? "切换代理（当前：强制直连）" : "切换代理（当前：跟随智能分流/全局）";
 
     const menu = document.createElement("div");
     menu.id = "sourceMoreMenu";
@@ -471,7 +471,7 @@
       source.useProxy = source.useProxy === true ? false : source.useProxy === false ? null : true;
       M.saveSources();
       M.renderSourceList();
-      M.notice(source.useProxy === true ? "该源将走代理" : source.useProxy === false ? "该源直连" : "该源跟随全局代理", false, 1800);
+      M.notice(source.useProxy === true ? "该源将强制走代理" : source.useProxy === false ? "该源将强制直连" : "该源已设为跟随智能分流/全局策略", false, 1800);
     });
 
     if (M.isJsSource(source)) {

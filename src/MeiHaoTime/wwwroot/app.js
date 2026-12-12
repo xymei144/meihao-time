@@ -5752,27 +5752,117 @@ function ensureNetworkSettings() {
   const block = document.createElement("div");
   block.id = "networkSettings";
   block.innerHTML = `
-    <div class="settings-subhead"><span>网络与 TMDB</span></div>
-    <div class="setting-row"><div><b>HTTP 代理</b><span>仅支持 http:// 与 https://，本地地址始终直连</span></div><input id="proxyEnabled" type="checkbox"></div>
-    <div class="source-add"><input id="proxyUrl" type="text" placeholder="http://127.0.0.1:10808" autocomplete="off"><button id="saveProxy" class="secondary-button">保存代理</button></div>
+    <div class="settings-subhead"><span>网络、智能分流与 TMDB</span></div>
+    <div class="setting-row">
+      <div><b>本地代理</b><span>支持 http://、https://、socks5://，无需开启 Windows 系统全局代理</span></div>
+      <input id="proxyEnabled" type="checkbox">
+    </div>
+    <div class="setting-row">
+      <div><b>分流策略</b><span>控制“跟随全局”内容源何时走本地代理</span></div>
+      <select id="proxyMode" class="mini-select">
+        <option value="smart">智能分流（推荐：直连优先，不通自动走代理并记忆）</option>
+        <option value="all">全局代理（所有源默认走代理）</option>
+        <option value="manual">仅手动指定（仅对单独设为强制代理的源生效）</option>
+      </select>
+    </div>
+    <div class="source-add">
+      <input id="proxyUrl" type="text" placeholder="http://127.0.0.1:10808 或 socks5://127.0.0.1:10808" autocomplete="off">
+      <button id="testProxy" type="button" class="mini-button">测试连通</button>
+      <button id="saveProxy" type="button" class="secondary-button">保存代理</button>
+    </div>
+    <div class="setting-row" id="smartHostsRow">
+      <div><b>智能分流记忆域名</b><span id="smartHostsText">暂无已记忆域名</span></div>
+      <div style="display:flex;gap:8px;flex:0 0 auto;flex-direction:row;align-items:center;">
+        <button id="clearSmartHostsBtn" type="button" class="mini-button">重置记忆</button>
+      </div>
+    </div>
     <div class="source-add"><input id="tmdbUrl" type="text" placeholder="TMDB 服务地址" autocomplete="off"><input id="tmdbKey" type="text" placeholder="API Key（可选）" autocomplete="off"><button id="saveTmdb" class="secondary-button">保存 TMDB</button></div>`;
   const anchor = $("#sourceList");
   if (anchor?.parentElement === settings) anchor.before(block);
   else settings.appendChild(block);
-  const status = (() => { try { return window.__hostCall("proxy.status", {}); } catch { return { enabled: false, url: "" }; } })();
+
+  const renderSmartHosts = (st) => {
+    const count = Number(st?.smartHostCount) || 0;
+    const list = Array.isArray(st?.smartHosts) ? st.smartHosts : [];
+    const el = $("#smartHostsText");
+    if (!el) return;
+    if (!count) {
+      el.textContent = "直连失败并经代理成功访问的域名会自动记住（7 天有效）";
+      return;
+    }
+    const preview = list.slice(0, 4).join("、") + (count > 4 ? ` 等 ${count} 个` : "");
+    el.textContent = `已记忆 ${count} 个域名：${preview}`;
+  };
+
+  const status = (() => {
+    try { return window.__hostCall("proxy.status", {}); }
+    catch { return { enabled: false, url: "", mode: "smart", smartHostCount: 0, smartHosts: [] }; }
+  })();
   $("#proxyEnabled").checked = !!status.enabled;
+  $("#proxyMode").value = status.mode || "smart";
   $("#proxyUrl").value = status.url || localStorage.getItem("proxy_url") || "";
+  renderSmartHosts(status);
+
   $("#tmdbUrl").value = localStorage.getItem("tmdb_url") || "https://tmdb.quswer.com";
   $("#tmdbKey").value = localStorage.getItem("tmdb_key") || "";
-  $("#saveProxy").addEventListener("click", () => {
+
+  const applyProxyConfig = (showToast = true) => {
     try {
-      const result = window.__hostCall("proxy.configure", { enabled: $("#proxyEnabled").checked, url: $("#proxyUrl").value.trim() });
+      const result = window.__hostCall("proxy.configure", {
+        enabled: $("#proxyEnabled").checked,
+        url: $("#proxyUrl").value.trim(),
+        mode: $("#proxyMode").value
+      });
       localStorage.setItem("proxy_url", result.url || "");
-      notice(result.enabled ? "代理已启用" : "代理已关闭", false, 2000);
+      renderSmartHosts(result);
+      if (showToast) {
+        const modeName = result.mode === "smart" ? "智能分流" : result.mode === "all" ? "全局代理" : "仅手动指定";
+        notice(result.enabled ? `本地代理已启用（${modeName}）` : "本地代理已关闭", false, 2200);
+      }
     } catch (error) {
+      if (!$("#proxyUrl").value.trim()) $("#proxyEnabled").checked = false;
       notice("代理设置失败：" + (error?.message || error), true, 4000);
     }
+  };
+
+  $("#saveProxy").addEventListener("click", () => applyProxyConfig(true));
+  $("#proxyEnabled").addEventListener("change", () => applyProxyConfig(true));
+  $("#proxyMode").addEventListener("change", () => applyProxyConfig(true));
+
+  $("#testProxy").addEventListener("click", async () => {
+    const url = $("#proxyUrl").value.trim();
+    if (!url) { notice("请先填写本地代理地址", true, 2400); return; }
+    const btn = $("#testProxy");
+    btn.disabled = true;
+    btn.textContent = "测试中...";
+    try {
+      const raw = await window.__nativeAsync(JSON.stringify({ method: "proxy.test", params: { url } }));
+      const res = typeof raw === "string" ? JSON.parse(raw) : raw;
+      notice(res?.message || (res?.ok ? "代理连通正常" : "代理不可用"), !res?.ok, 3200);
+    } catch (error) {
+      notice("测试失败：" + (error?.message || error), true, 3200);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "测试连通";
+    }
   });
+
+  $("#clearSmartHostsBtn").addEventListener("click", () => {
+    try {
+      const res = window.__hostCall("proxy.clearSmartHosts", {});
+      renderSmartHosts(res);
+      notice("已清空智能分流记忆域名", false, 2000);
+    } catch (error) {
+      notice("重置失败：" + (error?.message || error), true, 2400);
+    }
+  });
+
+  window.addEventListener("meihao:view-change", (e) => {
+    if (e.detail?.view === "settings") {
+      try { renderSmartHosts(window.__hostCall("proxy.status", {})); } catch { }
+    }
+  });
+
   $("#saveTmdb").addEventListener("click", () => {
     localStorage.setItem("tmdb_url", $("#tmdbUrl").value.trim() || "https://tmdb.quswer.com");
     localStorage.setItem("tmdb_key", $("#tmdbKey").value.trim());
@@ -7149,7 +7239,7 @@ function bindEvents() {
       source.useProxy = source.useProxy === true ? false : source.useProxy === false ? null : true;
       saveSources();
       renderSourceList();
-      notice(source.useProxy === true ? "该源将走代理" : source.useProxy === false ? "该源直连" : "该源跟随全局代理", false, 1800);
+      notice(source.useProxy === true ? "该源将强制走代理" : source.useProxy === false ? "该源将强制直连" : "该源已设为跟随智能分流/全局策略", false, 1800);
     } else if (action === "rename") {
       const name = window.prompt("播放源名称", source.name);
       if (name && name.trim()) {
